@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import { type VideoPhase } from '../utils/chatHelpers';
 import {
   computeCrossfadeAlpha,
@@ -8,6 +14,10 @@ import {
   resolveNextStageStep,
   resolveStageStepSrc,
 } from '../utils/videoLoop';
+
+export interface OfficeVideoStageHandle {
+  triggerGreetingSpeech: () => boolean;
+}
 
 interface OfficeVideoStageProps {
   autostart: boolean;
@@ -27,13 +37,12 @@ const CLIP_BREATHING =
 const CLIP_BLINKING_ALT =
   '/assets/aistudio/Creating_person_blinking_and_bre__8bd1e064_0c04fad6.mp4';
 
-const INTRO_VIDEO_CLIPS = [CLIP_ENTRY_SIT, CLIP_GREETING_SPEECH] as const;
+const INTRO_VIDEO_CLIPS = [CLIP_ENTRY_SIT] as const;
 
-const PHASE_ORDER: Record<VideoPhase, number> = {
-  entering: 0,
-  greeting: 1,
-  ready: 2,
-};
+const GREETING_FADE_IN_SECONDS = 0.35;
+const GREETING_FADE_OUT_SECONDS = 0.55;
+
+type GreetingPlaybackState = 'idle' | 'starting' | 'playing' | 'fading_out';
 
 // Varied idle sequence: 2x breathing then alt, then 1x breathing then alt
 const IDLE_VIDEO_PLAYLIST = [
@@ -44,21 +53,23 @@ const IDLE_VIDEO_PLAYLIST = [
   CLIP_BLINKING_ALT,
 ] as const;
 
-export function OfficeVideoStage({
-  autostart,
-  altText,
-  onPhaseChange,
-}: OfficeVideoStageProps) {
+export const OfficeVideoStage = forwardRef<
+  OfficeVideoStageHandle,
+  OfficeVideoStageProps
+>(function OfficeVideoStage({ autostart, altText, onPhaseChange }, ref) {
   const initialIntroStep = -INTRO_VIDEO_CLIPS.length;
   const initialVideoASrc = autostart ? CLIP_BREATHING : CLIP_ENTRY_SIT;
 
   const videoARef = useRef<HTMLVideoElement | null>(null);
   const videoBRef = useRef<HTMLVideoElement | null>(null);
+  const videoGreetingRef = useRef<HTMLVideoElement | null>(null);
+
   const activeIndexRef = useRef<0 | 1>(0);
   const stageStepRef = useRef<number>(autostart ? 0 : initialIntroStep);
   const crossfadingRef = useRef(false);
   const rafRef = useRef<number | null>(null);
   const standbyPreloadedRef = useRef(false);
+  const greetingStateRef = useRef<GreetingPlaybackState>('idle');
   const phaseRef = useRef<VideoPhase>(autostart ? 'ready' : 'entering');
   const onPhaseChangeRef = useRef(onPhaseChange);
   onPhaseChangeRef.current = onPhaseChange;
@@ -69,16 +80,70 @@ export function OfficeVideoStage({
     autostart ? 0 : initialIntroStep
   );
   const [loopCount, setLoopCount] = useState(0);
+  const [greetingActive, setGreetingActive] = useState(false);
+
+  const setPhase = (nextPhase: VideoPhase) => {
+    if (phaseRef.current === nextPhase) {
+      return;
+    }
+    phaseRef.current = nextPhase;
+    onPhaseChangeRef.current(nextPhase);
+  };
+
+  useImperativeHandle(ref, () => ({
+    triggerGreetingSpeech: () => {
+      const greetingVideo = videoGreetingRef.current;
+      if (
+        !greetingVideo ||
+        stageStepRef.current < 0 ||
+        phaseRef.current === 'entering' ||
+        greetingStateRef.current !== 'idle'
+      ) {
+        return false;
+      }
+
+      if (greetingVideo.dataset.playlistSrc !== CLIP_GREETING_SPEECH) {
+        greetingVideo.dataset.playlistSrc = CLIP_GREETING_SPEECH;
+        greetingVideo.src = CLIP_GREETING_SPEECH;
+        greetingVideo.load();
+      }
+
+      greetingStateRef.current = 'starting';
+      setGreetingActive(true);
+      setPhase('greeting');
+
+      greetingVideo.style.zIndex = '3';
+      greetingVideo.style.opacity = '0';
+      greetingVideo.muted = false;
+      greetingVideo.volume = 1;
+
+      if (greetingVideo.readyState >= 1) {
+        greetingVideo.currentTime = 0;
+      }
+
+      const playPromise = greetingVideo.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          if (greetingStateRef.current === 'idle') {
+            return;
+          }
+          greetingVideo.muted = true;
+          const retry = greetingVideo.play();
+          if (retry && typeof retry.catch === 'function') {
+            retry.catch(() => {
+              greetingStateRef.current = 'idle';
+              setGreetingActive(false);
+              setPhase('ready');
+            });
+          }
+        });
+      }
+
+      return true;
+    },
+  }));
 
   useEffect(() => {
-    const emitPhase = (nextPhase: VideoPhase) => {
-      if (PHASE_ORDER[nextPhase] <= PHASE_ORDER[phaseRef.current]) {
-        return;
-      }
-      phaseRef.current = nextPhase;
-      onPhaseChangeRef.current(nextPhase);
-    };
-
     if (autostart) {
       phaseRef.current = 'ready';
       onPhaseChangeRef.current('ready');
@@ -88,15 +153,13 @@ export function OfficeVideoStage({
     phaseRef.current = 'entering';
     onPhaseChangeRef.current('entering');
 
-    const greetingFallbackTimer = window.setTimeout(() => {
-      emitPhase('greeting');
-    }, 3400);
     const readyFallbackTimer = window.setTimeout(() => {
-      emitPhase('ready');
-    }, 7000);
+      if (phaseRef.current === 'entering') {
+        setPhase('ready');
+      }
+    }, 3200);
 
     return () => {
-      window.clearTimeout(greetingFallbackTimer);
       window.clearTimeout(readyFallbackTimer);
     };
   }, [autostart]);
@@ -104,20 +167,13 @@ export function OfficeVideoStage({
   useEffect(() => {
     const videoA = videoARef.current;
     const videoB = videoBRef.current;
-    if (!videoA || !videoB) {
+    const videoGreeting = videoGreetingRef.current;
+    if (!videoA || !videoB || !videoGreeting) {
       return;
     }
 
     const decks: [HTMLVideoElement, HTMLVideoElement] = [videoA, videoB];
     let disposed = false;
-
-    const emitPhase = (nextPhase: VideoPhase) => {
-      if (PHASE_ORDER[nextPhase] <= PHASE_ORDER[phaseRef.current]) {
-        return;
-      }
-      phaseRef.current = nextPhase;
-      onPhaseChangeRef.current(nextPhase);
-    };
 
     const assignDeckSrc = (video: HTMLVideoElement, src: string) => {
       if (video.dataset.playlistSrc === src) {
@@ -151,39 +207,50 @@ export function OfficeVideoStage({
       }
       standbyPreloadedRef.current = true;
       assignDeckSrc(videoB, secondSrc);
+      assignDeckSrc(videoGreeting, CLIP_GREETING_SPEECH);
     };
 
     // Keep initial download focused strictly on Video 1 so it starts immediately without lag
     assignDeckSrc(videoA, firstSrc);
     videoA.muted = true;
     videoB.muted = true;
+    videoGreeting.muted = true;
     videoA.volume = 1;
     videoB.volume = 1;
+    videoGreeting.volume = 1;
+
     videoA.style.opacity = '1';
     videoA.style.zIndex = '1';
     videoB.style.opacity = '0';
     videoB.style.zIndex = '2';
+    videoGreeting.style.opacity = '0';
+    videoGreeting.style.zIndex = '3';
 
     activeIndexRef.current = 0;
     stageStepRef.current = initialStep;
     crossfadingRef.current = false;
     standbyPreloadedRef.current = false;
+    greetingStateRef.current = 'idle';
 
-    const safePlay = (video: HTMLVideoElement, allowUnmutedFallback = false) => {
+    const safePlay = (video: HTMLVideoElement) => {
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          if (allowUnmutedFallback && !video.muted) {
-            video.muted = true;
-            const mutedRetry = video.play();
-            if (mutedRetry && typeof mutedRetry.catch === 'function') {
-              mutedRetry.catch(() => {
-                // Autoplay might be deferred until first user gesture
-              });
-            }
-          }
+          // Autoplay might be deferred until first user gesture
         });
       }
+    };
+
+    const finishGreeting = () => {
+      if (greetingStateRef.current === 'idle') {
+        return;
+      }
+      videoGreeting.style.opacity = '0';
+      videoGreeting.pause();
+      videoGreeting.muted = true;
+      greetingStateRef.current = 'idle';
+      setGreetingActive(false);
+      setPhase('ready');
     };
 
     const completeSwap = (fromIndex: 0 | 1, toIndex: 0 | 1) => {
@@ -223,38 +290,26 @@ export function OfficeVideoStage({
       setStageStep(nextActiveStep);
       setLoopCount((c) => c + 1);
 
-      if (nextActiveStep === -1) {
-        emitPhase('greeting');
-      } else if (nextActiveStep >= 0) {
-        emitPhase('ready');
+      if (nextActiveStep >= 0 && greetingStateRef.current === 'idle') {
+        setPhase('ready');
       }
     };
 
     const startCrossfade = (fromIndex: 0 | 1, toIndex: 0 | 1) => {
       const outgoing = decks[fromIndex];
       const incoming = decks[toIndex];
-      const upcomingStep = resolveNextStageStep(
-        stageStepRef.current,
-        IDLE_VIDEO_PLAYLIST.length
-      );
 
       crossfadingRef.current = true;
       outgoing.style.zIndex = '1';
       outgoing.style.opacity = '1';
       incoming.style.zIndex = '2';
       incoming.style.opacity = '0';
-
-      if (upcomingStep === -1) {
-        incoming.muted = false;
-        incoming.volume = 1;
-      } else {
-        incoming.muted = true;
-      }
+      incoming.muted = true;
 
       if (incoming.readyState >= 1 && Math.abs(incoming.currentTime) > 0.04) {
         incoming.currentTime = 0;
       }
-      safePlay(incoming, upcomingStep === -1);
+      safePlay(incoming);
     };
 
     const tick = () => {
@@ -291,6 +346,56 @@ export function OfficeVideoStage({
         }
       }
 
+      // Smooth overlay crossfade for on-tap greeting speech clip
+      const gState = greetingStateRef.current;
+      if (gState !== 'idle') {
+        const gDuration = Number.isFinite(videoGreeting.duration) && videoGreeting.duration > 0
+          ? videoGreeting.duration
+          : 3.02;
+
+        if (gState === 'starting') {
+          if (!videoGreeting.paused && videoGreeting.readyState >= 2) {
+            greetingStateRef.current = 'playing';
+            setIsVideoReady(true);
+            const alpha = computeCrossfadeAlpha(
+              videoGreeting.currentTime,
+              GREETING_FADE_IN_SECONDS
+            );
+            videoGreeting.style.opacity = alpha.toFixed(4);
+          }
+        } else if (gState === 'playing') {
+          const fadeOutStart = Math.max(
+            GREETING_FADE_IN_SECONDS,
+            gDuration - GREETING_FADE_OUT_SECONDS
+          );
+          if (videoGreeting.ended) {
+            finishGreeting();
+          } else if (videoGreeting.currentTime >= fadeOutStart) {
+            if (active.paused) {
+              safePlay(active);
+            }
+            greetingStateRef.current = 'fading_out';
+            const remaining = Math.max(0, gDuration - videoGreeting.currentTime);
+            const alpha = computeCrossfadeAlpha(remaining, GREETING_FADE_OUT_SECONDS);
+            videoGreeting.style.opacity = alpha.toFixed(4);
+          } else {
+            const alpha = computeCrossfadeAlpha(
+              videoGreeting.currentTime,
+              GREETING_FADE_IN_SECONDS
+            );
+            videoGreeting.style.opacity = alpha.toFixed(4);
+          }
+        } else if (gState === 'fading_out') {
+          const remaining = Math.max(0, gDuration - videoGreeting.currentTime);
+          if (videoGreeting.ended || remaining <= 0.03) {
+            finishGreeting();
+          } else {
+            const alpha = computeCrossfadeAlpha(remaining, GREETING_FADE_OUT_SECONDS);
+            videoGreeting.style.opacity = alpha.toFixed(4);
+          }
+        }
+      }
+
       rafRef.current = window.requestAnimationFrame(tick);
     };
 
@@ -299,7 +404,7 @@ export function OfficeVideoStage({
         return;
       }
       if (index === activeIndexRef.current && decks[index].paused) {
-        safePlay(decks[index], stageStepRef.current === -1);
+        safePlay(decks[index]);
       }
     };
 
@@ -321,22 +426,20 @@ export function OfficeVideoStage({
       const standbyIdx = getStandbyIndex(index);
       const standby = decks[standbyIdx];
       if (!crossfadingRef.current) {
-        const upcomingStep = resolveNextStageStep(
-          stageStepRef.current,
-          IDLE_VIDEO_PLAYLIST.length
-        );
-        if (upcomingStep === -1) {
-          standby.muted = false;
-          standby.volume = 1;
-        } else {
-          standby.muted = true;
-        }
+        standby.muted = true;
         if (standby.readyState >= 1) {
           standby.currentTime = 0;
         }
-        safePlay(standby, upcomingStep === -1);
+        safePlay(standby);
         completeSwap(index, standbyIdx);
       }
+    };
+
+    const handleGreetingEnded = () => {
+      if (disposed) {
+        return;
+      }
+      finishGreeting();
     };
 
     const handleVisibilityChange = () => {
@@ -348,29 +451,18 @@ export function OfficeVideoStage({
       if (active.ended) {
         handleDeckEnded(activeIdx);
       } else if (active.paused) {
-        safePlay(active, stageStepRef.current === -1);
+        safePlay(active);
+      }
+
+      if (greetingStateRef.current !== 'idle' && videoGreeting.ended) {
+        finishGreeting();
       }
     };
 
     const handleUserGestureUnlock = () => {
-      const activeIdx = activeIndexRef.current;
-      const active = decks[activeIdx];
-      const standby = decks[getStandbyIndex(activeIdx)];
-
-      if (stageStepRef.current === -1 && active.muted) {
-        active.muted = false;
-        active.volume = 1;
-      } else if (
-        crossfadingRef.current &&
-        resolveNextStageStep(stageStepRef.current, IDLE_VIDEO_PLAYLIST.length) === -1 &&
-        standby.muted
-      ) {
-        standby.muted = false;
-        standby.volume = 1;
-      }
-
+      const active = decks[activeIndexRef.current];
       if (active.paused) {
-        safePlay(active, stageStepRef.current === -1);
+        safePlay(active);
       }
     };
 
@@ -387,10 +479,9 @@ export function OfficeVideoStage({
     videoB.addEventListener('playing', onPlayingB);
     videoA.addEventListener('ended', onEndedA);
     videoB.addEventListener('ended', onEndedB);
+    videoGreeting.addEventListener('ended', handleGreetingEnded);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pointerdown', handleUserGestureUnlock, { passive: true });
-    window.addEventListener('click', handleUserGestureUnlock, { passive: true });
-    window.addEventListener('touchend', handleUserGestureUnlock, { passive: true });
     window.addEventListener('keydown', handleUserGestureUnlock, { passive: true });
 
     safePlay(videoA);
@@ -407,21 +498,19 @@ export function OfficeVideoStage({
       videoB.removeEventListener('playing', onPlayingB);
       videoA.removeEventListener('ended', onEndedA);
       videoB.removeEventListener('ended', onEndedB);
+      videoGreeting.removeEventListener('ended', handleGreetingEnded);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pointerdown', handleUserGestureUnlock);
-      window.removeEventListener('click', handleUserGestureUnlock);
-      window.removeEventListener('touchend', handleUserGestureUnlock);
       window.removeEventListener('keydown', handleUserGestureUnlock);
       videoA.pause();
       videoB.pause();
+      videoGreeting.pause();
     };
   }, [autostart]);
 
-  const activeSrc = resolveStageStepSrc(
-    stageStep,
-    INTRO_VIDEO_CLIPS,
-    IDLE_VIDEO_PLAYLIST
-  );
+  const activeSrc = greetingActive
+    ? CLIP_GREETING_SPEECH
+    : resolveStageStepSrc(stageStep, INTRO_VIDEO_CLIPS, IDLE_VIDEO_PLAYLIST);
 
   return (
     <div
@@ -429,6 +518,7 @@ export function OfficeVideoStage({
       data-video-ready={isVideoReady ? 'true' : 'false'}
       data-active-deck={activeDeck}
       data-playlist-step={stageStep}
+      data-greeting-active={greetingActive ? 'true' : 'false'}
       data-active-src={activeSrc}
       data-loop-count={loopCount}
       className="fixed inset-0 z-0 overflow-hidden bg-[#0A0F1A]"
@@ -438,7 +528,7 @@ export function OfficeVideoStage({
         alt={altText}
         referrerPolicy="no-referrer"
         draggable={false}
-        className="h-full w-full object-cover object-[51%_30%] sm:object-[50%_36%]"
+        className="h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
       />
 
       <div
@@ -453,14 +543,21 @@ export function OfficeVideoStage({
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[51%_30%] sm:object-[50%_36%]"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
         />
         <video
           ref={videoBRef}
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[51%_30%] sm:object-[50%_36%]"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
+        />
+        <video
+          ref={videoGreetingRef}
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
         />
       </div>
 
@@ -477,14 +574,14 @@ export function OfficeVideoStage({
       {/* Top whisper-quiet vignette for ILIOS emblem & language switcher contrast */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-24 bg-gradient-to-b from-[#0A0F1A]/75 via-[#0A0F1A]/25 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20 sm:h-24 bg-gradient-to-b from-[#0A0F1A]/75 via-[#0A0F1A]/25 to-transparent"
       />
 
       {/* Measured lower frosted-glass scrim keeping chat crisp below Ilia's face */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[44%] bg-gradient-to-t from-[#0A0F1A]/94 via-[#0A0F1A]/56 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[48%] sm:h-[44%] bg-gradient-to-t from-[#0A0F1A]/94 via-[#0A0F1A]/56 to-transparent"
       />
     </div>
   );
-}
+});

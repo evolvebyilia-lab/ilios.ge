@@ -15,6 +15,7 @@ interface LiquidInputBarProps {
   isStreaming: boolean;
   onSend: (text: string) => void;
   onStop?: () => void;
+  onInteract?: () => void;
 }
 
 export function LiquidInputBar({
@@ -22,6 +23,7 @@ export function LiquidInputBar({
   isStreaming,
   onSend,
   onStop,
+  onInteract,
 }: LiquidInputBarProps) {
   const copy = getCopy(locale);
   const [value, setValue] = useState('');
@@ -56,15 +58,17 @@ export function LiquidInputBar({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         textareaRef.current?.focus();
+        onInteract?.();
       } else if (e.key === '/' && !isEditing && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         textareaRef.current?.focus();
+        onInteract?.();
       }
     };
 
     window.addEventListener('keydown', handleGlobalShortcut);
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
-  }, []);
+  }, [onInteract]);
 
   useEffect(() => {
     return () => {
@@ -143,15 +147,20 @@ export function LiquidInputBar({
         <form
           ref={formRef}
           onSubmit={handleSubmit}
+          onClick={() => {
+            if (!isStreaming) {
+              onInteract?.();
+            }
+          }}
           onMouseMove={handlePointerMove}
           data-active={isStreaming || hasText ? 'true' : 'false'}
           data-pulse={keyPulse ? 'true' : 'false'}
           data-streaming={isStreaming ? 'true' : 'false'}
-          className="liquid-shell relative z-10 overflow-hidden px-3.5 py-2.5 sm:px-4 sm:py-2.5"
+          className="liquid-shell relative z-10 overflow-hidden px-2.5 py-1.5 sm:px-4 sm:py-2.5"
         >
           {/* Crisp top architectural meniscus highlight */}
           <div
-            className="pointer-events-none absolute inset-x-10 top-0 h-px overflow-hidden opacity-90"
+            className="pointer-events-none absolute inset-x-8 sm:inset-x-10 top-0 h-px overflow-hidden opacity-90"
             aria-hidden="true"
           >
             <div className="liquid-meniscus-line h-full w-full" />
@@ -166,7 +175,7 @@ export function LiquidInputBar({
             <div className="absolute -bottom-12 right-8 h-28 w-44 rounded-full bg-sky-400/8 blur-2xl" />
           </div>
 
-          <div className="relative z-10 flex min-h-[54px] items-end gap-3">
+          <div className="relative z-10 flex min-h-[46px] sm:min-h-[54px] items-end gap-2 sm:gap-3">
             <label htmlFor="agency-chat-input" className="sr-only">
               {copy.inputLabel}
             </label>
@@ -175,6 +184,11 @@ export function LiquidInputBar({
               id="agency-chat-input"
               rows={1}
               value={value}
+              onFocus={() => {
+                if (typeof window !== 'undefined' && window.scrollY !== 0) {
+                  window.scrollTo(0, 0);
+                }
+              }}
               onChange={(e) => {
                 setValue(e.target.value);
                 triggerPulse();
@@ -185,7 +199,8 @@ export function LiquidInputBar({
               onKeyDown={handleKeyDown}
               placeholder={copy.inputPlaceholder}
               autoComplete="off"
-              className="chat-scroll ka-prose min-w-0 flex-1 resize-none bg-transparent px-2 sm:px-3 py-3 text-[13.5px] sm:text-[15.5px] font-medium tracking-normal text-white placeholder:truncate placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94A3B8]/90 focus:outline-none max-h-[132px]"
+              enterKeyHint="send"
+              className="chat-scroll ka-prose min-w-0 flex-1 resize-none bg-transparent px-2 sm:px-3 py-2.5 sm:py-3 text-[16px] sm:text-[15.5px] font-medium tracking-normal text-white placeholder:truncate placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94A3B8]/90 focus:outline-none max-h-[108px] sm:max-h-[132px]"
             />
 
             {nearLimit && (
@@ -202,7 +217,7 @@ export function LiquidInputBar({
               <button
                 type="submit"
                 aria-label={copy.stopAriaLabel}
-                className="mb-1 flex h-10.5 w-10.5 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[14px] border border-amber-300/45 bg-amber-400/16 text-amber-200 shadow-[0_0_20px_-4px_rgba(245,158,11,0.45)] transition-all duration-180 hover:bg-amber-400/26 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="mb-0.5 sm:mb-1 flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[12px] sm:rounded-[14px] border border-amber-300/45 bg-amber-400/16 text-amber-200 shadow-[0_0_20px_-4px_rgba(245,158,11,0.45)] transition-all duration-180 hover:bg-amber-400/26 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -210,7 +225,7 @@ export function LiquidInputBar({
               <button
                 type="submit"
                 aria-label={copy.sendAriaLabel}
-                className={`liquid-send-orb mb-1 flex h-10.5 w-10.5 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[14px] text-[#0A0F1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                className={`liquid-send-orb mb-0.5 sm:mb-1 flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[12px] sm:rounded-[14px] text-[#0A0F1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
                   hasText ? 'scale-[1.03]' : ''
                 }`}
               >

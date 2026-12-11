@@ -39,7 +39,7 @@ export function PortfolioModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="portfolio-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#0A0F1A]/75 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-6 bg-[#0A0F1A]/75 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -51,10 +51,10 @@ export function PortfolioModal({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 8, scale: 0.985 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="architectural-glass-modal relative flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl"
+        className="architectural-glass-modal relative flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl sm:rounded-3xl"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/12 px-5 py-4 sm:px-7">
+        <div className="flex items-center justify-between gap-3 sm:gap-4 border-b border-white/12 px-4 py-3 sm:px-7 sm:py-4">
           <div>
             <h2
               id="portfolio-modal-title"
@@ -78,7 +78,7 @@ export function PortfolioModal({
         </div>
 
         {/* Modal Body */}
-        <div className="chat-scroll grid flex-1 gap-6 overflow-y-auto p-5 sm:p-7 lg:grid-cols-[1.45fr_1fr]">
+        <div className="chat-scroll grid flex-1 gap-4 p-4 sm:gap-6 sm:p-7 lg:grid-cols-[1.45fr_1fr] overflow-y-auto">
           {/* Active Video Stage */}
           <div className="flex flex-col">
             <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/15 bg-[#0A0F1A]">

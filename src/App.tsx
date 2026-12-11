@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { OfficeVideoStage } from './components/OfficeVideoStage';
+import {
+  OfficeVideoStage,
+  type OfficeVideoStageHandle,
+} from './components/OfficeVideoStage';
 import { LiquidInputBar } from './components/LiquidInputBar';
 import { ChatThread } from './components/ChatThread';
 import { BrandLogo } from './components/BrandLogo';
@@ -46,6 +49,8 @@ export default function App() {
 
   const lastUserPromptRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const videoStageRef = useRef<OfficeVideoStageHandle | null>(null);
+  const greetingSpokenRef = useRef(false);
 
   const copy = getCopy(locale);
 
@@ -228,10 +233,21 @@ export default function App() {
     );
   }, []);
 
+  const handleChatInteract = useCallback(() => {
+    if (phase === 'entering' || greetingSpokenRef.current) {
+      return;
+    }
+    const didTrigger = videoStageRef.current?.triggerGreetingSpeech() ?? false;
+    if (didTrigger) {
+      greetingSpokenRef.current = true;
+    }
+  }, [phase]);
+
   const handleClear = useCallback(() => {
     abortRef.current?.abort();
     setIsStreaming(false);
     setMessages([]);
+    greetingSpokenRef.current = false;
   }, []);
 
   const handleDiscussProject = useCallback(
@@ -248,24 +264,25 @@ export default function App() {
     <main
       data-phase={phase}
       data-locale={locale}
-      className="relative h-dvh w-screen overflow-hidden select-none"
+      className="relative h-dvh w-full overflow-hidden select-none"
     >
       <OfficeVideoStage
+        ref={videoStageRef}
         autostart={autostart}
         altText={copy.officeAlt}
         onPhaseChange={setPhase}
       />
 
       {/* Top architectural bar: Brand emblem left, subtle 3-language switcher right */}
-      <header className="pointer-events-none relative z-30 flex items-center justify-between px-5 py-4 sm:px-8 sm:py-5">
-        <div className="pointer-events-auto">
+      <header className="pointer-events-none relative z-30 flex items-center justify-between gap-2 px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 sm:px-8 sm:py-5">
+        <div className="pointer-events-auto min-w-0">
           <BrandLogo isStreaming={isStreaming} altText={copy.logoAlt} />
         </div>
 
         <div
           role="group"
           aria-label={copy.languageSwitchLabel}
-          className="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-white/14 bg-[#0A0F1A]/68 p-1 backdrop-blur-xl shadow-[0_10px_28px_-10px_rgba(2,4,10,0.85),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          className="pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-white/14 bg-[#0A0F1A]/68 p-0.5 sm:p-1 backdrop-blur-xl shadow-[0_10px_28px_-10px_rgba(2,4,10,0.85),inset_0_1px_0_rgba(255,255,255,0.14)]"
         >
           {LOCALE_OPTIONS.map((option) => {
             const isSelected = option.id === locale;
@@ -277,7 +294,7 @@ export default function App() {
                 aria-pressed={isSelected}
                 data-locale-option={option.id}
                 onClick={() => setLocale(option.id)}
-                className={`h-7.5 min-w-[34px] rounded-lg px-2 text-[11.5px] font-semibold tracking-[0.06em] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                className={`h-7 min-w-[30px] sm:h-7.5 sm:min-w-[34px] rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-[11.5px] font-semibold tracking-[0.06em] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-amber-300 ${
                   isSelected
                     ? 'bg-amber-400/18 text-amber-200 border border-amber-300/35 shadow-[0_0_16px_-6px_rgba(251,191,36,0.55)]'
                     : 'text-[#94A3B8] border border-transparent hover:text-white hover:bg-white/[0.06]'
@@ -291,7 +308,7 @@ export default function App() {
       </header>
 
       {/* Bottom focal stage: greeting / glassmorphic chat + frosted-glass input dock */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-4 pb-6 sm:px-6 sm:pb-8">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-8">
         <div className="pointer-events-auto w-full max-w-[720px]">
           <AnimatePresence mode="wait">
             {showGreeting && (
@@ -301,13 +318,14 @@ export default function App() {
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
                 transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                className="mb-4 sm:mb-5 text-center"
+                onClick={handleChatInteract}
+                className="mb-3 sm:mb-5 text-center cursor-pointer"
               >
                 <div
                   aria-hidden="true"
-                  className="mx-auto mb-3 h-px w-14 bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+                  className="mx-auto mb-2.5 sm:mb-3 h-px w-12 sm:w-14 bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
                 />
-                <h1 className="greeting-title text-[1.45rem] sm:text-[2.1rem] md:text-[2.4rem] font-semibold text-white">
+                <h1 className="greeting-title text-[1.35rem] min-[390px]:text-[1.5rem] sm:text-[2.1rem] md:text-[2.4rem] font-semibold text-white">
                   {copy.greeting}
                 </h1>
               </motion.div>
@@ -328,6 +346,7 @@ export default function App() {
             isStreaming={isStreaming}
             onSend={handleSend}
             onStop={handleStop}
+            onInteract={handleChatInteract}
           />
         </div>
       </div>

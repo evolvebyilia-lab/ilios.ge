@@ -136,18 +136,18 @@ export function ChatThread({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
       aria-label={copy.chatRegionLabel}
-      className="liquid-chat-panel w-full max-w-[720px] mx-auto mb-3.5 rounded-[22px] overflow-hidden"
+      className="liquid-chat-panel w-full max-w-[720px] mx-auto mb-2.5 sm:mb-3.5 rounded-[18px] sm:rounded-[22px] overflow-hidden"
     >
       {/* Top architectural meniscus highlight */}
       <div
-        className="pointer-events-none absolute inset-x-10 top-0 h-px overflow-hidden opacity-85"
+        className="pointer-events-none absolute inset-x-8 sm:inset-x-10 top-0 h-px overflow-hidden opacity-85"
         aria-hidden="true"
       >
         <div className="liquid-meniscus-line h-full w-full" />
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 sm:px-5">
+      <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 sm:px-5 sm:py-2.5">
         <div className="inline-flex items-center gap-2.5">
           <div className="relative">
             <img
@@ -198,7 +198,7 @@ export function ChatThread({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="chat-scroll max-h-[38dvh] sm:max-h-[42vh] overflow-y-auto px-4 py-3.5 sm:px-5 space-y-3"
+          className="chat-scroll max-h-[min(32dvh,calc(100dvh-185px))] sm:max-h-[min(42vh,calc(100dvh-230px))] overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-3.5 space-y-2.5 sm:space-y-3"
         >
           {messages.map((msg, idx) => {
             const isUser = msg.role === 'user';
@@ -234,10 +234,10 @@ export function ChatThread({
                 <div
                   className={
                     isUser
-                      ? 'ka-prose max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-to-br from-amber-400/14 via-sky-400/10 to-[#111827]/85 border border-amber-300/22 px-4 py-2.5 text-[14.5px] sm:text-[15px] text-white shadow-[0_6px_22px_-12px_rgba(245,158,11,0.35)]'
+                      ? 'ka-prose max-w-[88%] sm:max-w-[85%] break-words rounded-2xl rounded-br-sm bg-gradient-to-br from-amber-400/14 via-sky-400/10 to-[#111827]/85 border border-amber-300/22 px-3.5 py-2 sm:px-4 sm:py-2.5 text-[14px] sm:text-[15px] text-white shadow-[0_6px_22px_-12px_rgba(245,158,11,0.35)]'
                       : msg.isError
-                        ? 'ka-prose max-w-[92%] rounded-2xl rounded-bl-sm bg-rose-950/65 border border-rose-300/30 px-4 py-2.5 text-[14.5px] text-rose-100'
-                        : 'ka-prose relative max-w-[92%] rounded-2xl rounded-bl-sm bg-[#0A0F1A]/82 border border-white/12 border-l-2 border-l-amber-400/55 px-4 py-3 text-[14.5px] sm:text-[15px] text-white/95 shadow-[0_8px_24px_-14px_rgba(2,5,12,0.85)]'
+                        ? 'ka-prose max-w-[94%] sm:max-w-[92%] break-words rounded-2xl rounded-bl-sm bg-rose-950/65 border border-rose-300/30 px-3.5 py-2 sm:px-4 sm:py-2.5 text-[14px] sm:text-[14.5px] text-rose-100'
+                        : 'ka-prose relative max-w-[94%] sm:max-w-[92%] break-words rounded-2xl rounded-bl-sm bg-[#0A0F1A]/82 border border-white/12 border-l-2 border-l-amber-400/55 px-3.5 py-2.5 sm:px-4 sm:py-3 text-[14px] sm:text-[15px] text-white/95 shadow-[0_8px_24px_-14px_rgba(2,5,12,0.85)]'
                   }
                 >
                   {isThinking ? (
@@ -403,7 +403,7 @@ export function ChatThread({
               transition={{ duration: 0.16 }}
               onClick={() => scrollToBottom(true)}
               aria-label={copy.scrollToBottomAriaLabel}
-              className="absolute bottom-3 right-4 z-10 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/18 bg-[#0A0F1A]/90 text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-300/50 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300"
+              className="absolute bottom-2.5 right-3 sm:bottom-3 sm:right-4 z-10 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/18 bg-[#0A0F1A]/90 text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-300/50 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300"
             >
               <ArrowDown className="h-4 w-4" />
             </motion.button>

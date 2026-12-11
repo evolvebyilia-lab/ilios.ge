@@ -10,7 +10,7 @@ export function BrandLogo({ isStreaming = false, altText = 'ILIOS ლოგო' 
     <div
       data-logo-variant="ilios"
       data-streaming={isStreaming ? 'true' : 'false'}
-      className="ilios-brand-badge group inline-flex items-center gap-3 overflow-hidden px-3 py-1.5 pr-4.5 whitespace-nowrap shrink-0 select-none"
+      className="ilios-brand-badge group inline-flex items-center gap-2 sm:gap-3 overflow-hidden px-2.5 py-1 pr-3.5 sm:px-3 sm:py-1.5 sm:pr-4.5 whitespace-nowrap shrink-0 select-none"
     >
       {/* Subtle top optical meniscus highlight */}
       <span
@@ -19,7 +19,7 @@ export function BrandLogo({ isStreaming = false, altText = 'ILIOS ლოგო' 
       />
 
       {/* Seamless blended emblem aperture (keeps original emblem intact without boxy square borders) */}
-      <div className="relative h-9 w-9 sm:h-10 sm:w-10 shrink-0 flex items-center justify-center">
+      <div className="relative h-8 w-8 sm:h-10 sm:w-10 shrink-0 flex items-center justify-center">
         <span
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 rounded-full blur-md transition-all duration-500 ${
@@ -52,14 +52,14 @@ export function BrandLogo({ isStreaming = false, altText = 'ILIOS ლოგო' 
       {/* Delicate architectural hairline divider */}
       <span
         aria-hidden="true"
-        className="h-4.5 w-px bg-gradient-to-b from-transparent via-white/22 to-transparent"
+        className="h-4 sm:h-4.5 w-px bg-gradient-to-b from-transparent via-white/22 to-transparent"
       />
 
       {/* Wordmark */}
       <div className="flex flex-col leading-none">
         <span
           style={{ fontFamily: 'var(--font-display)' }}
-          className="bg-gradient-to-b from-white via-white to-amber-100/85 bg-clip-text text-[14.5px] sm:text-[15.5px] font-semibold tracking-[0.32em] text-transparent drop-shadow-[0_1px_10px_rgba(245,158,11,0.18)]"
+          className="bg-gradient-to-b from-white via-white to-amber-100/85 bg-clip-text text-[13px] sm:text-[15.5px] font-semibold tracking-[0.26em] sm:tracking-[0.32em] text-transparent drop-shadow-[0_1px_10px_rgba(245,158,11,0.18)]"
         >
           ILIOS
         </span>
