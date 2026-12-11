@@ -119,7 +119,7 @@ async function startServer() {
       body?.locale === 'en' || body?.locale === 'ru' ? body.locale : 'ka';
     const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
 
-    const sanitized = rawMessages
+    const sanitizedRaw = rawMessages
       .filter(
         (m): m is IncomingMessage =>
           Boolean(m) &&
@@ -132,6 +132,19 @@ async function startServer() {
         role: m.role,
         text: m.text.trim().slice(0, 1500),
       }));
+
+    const sanitized: IncomingMessage[] = [];
+    for (const msg of sanitizedRaw) {
+      if (sanitized.length === 0 && msg.role !== 'user') {
+        continue;
+      }
+      const prev = sanitized[sanitized.length - 1];
+      if (prev && prev.role === msg.role) {
+        prev.text = `${prev.text}\n${msg.text}`.slice(0, 2000);
+      } else {
+        sanitized.push({ ...msg });
+      }
+    }
 
     if (sanitized.length === 0 || sanitized[sanitized.length - 1].role !== 'user') {
       res.status(400).json({
@@ -169,7 +182,17 @@ async function startServer() {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
+    let clientDisconnected = false;
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+      }
+    });
+
     const sendEvent = (payload: Record<string, unknown>) => {
+      if (clientDisconnected || res.writableEnded) {
+        return;
+      }
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
@@ -177,6 +200,9 @@ async function startServer() {
     let lastError: unknown = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (clientDisconnected) {
+        break;
+      }
       let emittedText = false;
       try {
         const chat = ai.chats.create({
@@ -195,6 +221,9 @@ async function startServer() {
         });
 
         for await (const chunk of stream) {
+          if (clientDisconnected) {
+            break;
+          }
           const responseChunk = chunk as GenerateContentResponse;
           const delta = responseChunk.text;
           if (delta) {
@@ -203,10 +232,17 @@ async function startServer() {
           }
         }
 
-        sendEvent({ type: 'done' });
-        res.end();
+        if (!clientDisconnected) {
+          sendEvent({ type: 'done' });
+        }
+        if (!res.writableEnded) {
+          res.end();
+        }
         return;
       } catch (error) {
+        if (clientDisconnected) {
+          break;
+        }
         lastError = error;
         console.error(`[api/chat] Gemini attempt ${attempt} error:`, error);
         if (!emittedText && isTransientError(error) && attempt < maxAttempts) {
@@ -217,8 +253,12 @@ async function startServer() {
       }
     }
 
-    sendEvent({ type: 'error', error: formatReadableError(lastError, locale) });
-    res.end();
+    if (!clientDisconnected) {
+      sendEvent({ type: 'error', error: formatReadableError(lastError, locale) });
+    }
+    if (!res.writableEnded) {
+      res.end();
+    }
   });
 
   if (!IS_PRODUCTION) {

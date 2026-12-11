@@ -6,7 +6,9 @@ import {
   extractReadableError,
   isPortfolioQuery,
   MAX_PROMPT_LENGTH,
+  normalizeConversationTurns,
   parseFormattedSegments,
+  parseMessageBlocks,
   parseSseChunk,
   resolveExperiencePhase,
   resolveLogoVariantId,
@@ -116,5 +118,37 @@ test('validatePrompt returns localized error messages for en and ru', () => {
   const ruEmpty = validatePrompt('   ', 'ru');
   assert.equal(ruEmpty.valid, false);
   assert.equal(ruEmpty.error, 'Введите вопрос перед отправкой.');
+});
+
+test('normalizeConversationTurns merges consecutive same-role turns and drops leading model turns', () => {
+  const normalized = normalizeConversationTurns([
+    { role: 'model', text: 'Ignored leading model' },
+    { role: 'user', text: 'First question' },
+    { role: 'user', text: 'Follow up' },
+    { role: 'model', text: 'Answer' },
+  ]);
+  assert.deepEqual(normalized, [
+    { role: 'user', text: 'First question\nFollow up' },
+    { role: 'model', text: 'Answer' },
+  ]);
+});
+
+test('parseMessageBlocks parses paragraphs, bullets, numbered items, bold, code, and mailto links', () => {
+  const blocks = parseMessageBlocks(
+    'ჩვენი სერვისები:\n- **Performance Marketing** და `Meta Ads`\n1. მოგვწერეთ hello@ilios.ge-ზე'
+  );
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[0].type, 'paragraph');
+  assert.equal(blocks[1].type, 'bullet');
+  assert.equal(blocks[2].type, 'numbered');
+  if (blocks[1].type === 'bullet') {
+    assert.equal(blocks[1].segments[0].bold, true);
+    assert.equal(blocks[1].segments[2].code, true);
+  }
+  if (blocks[2].type === 'numbered') {
+    assert.equal(blocks[2].index, '1');
+    const linkSeg = blocks[2].segments.find((s) => s.href);
+    assert.equal(linkSeg?.href, 'mailto:hello@ilios.ge');
+  }
 });
 

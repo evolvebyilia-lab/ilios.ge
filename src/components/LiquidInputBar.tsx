@@ -6,17 +6,23 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { ArrowUp, Loader2 } from 'lucide-react';
-import { validatePrompt } from '../utils/chatHelpers';
+import { ArrowUp, Square } from 'lucide-react';
+import { MAX_PROMPT_LENGTH, validatePrompt } from '../utils/chatHelpers';
 import { getCopy, type Locale } from '../utils/i18n';
 
 interface LiquidInputBarProps {
   locale: Locale;
   isStreaming: boolean;
   onSend: (text: string) => void;
+  onStop?: () => void;
 }
 
-export function LiquidInputBar({ locale, isStreaming, onSend }: LiquidInputBarProps) {
+export function LiquidInputBar({
+  locale,
+  isStreaming,
+  onSend,
+  onStop,
+}: LiquidInputBarProps) {
   const copy = getCopy(locale);
   const [value, setValue] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -38,6 +44,27 @@ export function LiquidInputBar({ locale, isStreaming, onSend }: LiquidInputBarPr
   useEffect(() => {
     setValidationError(null);
   }, [locale]);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'INPUT' ||
+        target?.isContentEditable;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        textareaRef.current?.focus();
+      } else if (e.key === '/' && !isEditing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        textareaRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -73,13 +100,19 @@ export function LiquidInputBar({ locale, isStreaming, onSend }: LiquidInputBarPr
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isStreaming) {
+      onStop?.();
+      return;
+    }
     submitValue();
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submitValue();
+      if (!isStreaming) {
+        submitValue();
+      }
     }
   };
 
@@ -96,6 +129,8 @@ export function LiquidInputBar({ locale, isStreaming, onSend }: LiquidInputBarPr
   };
 
   const hasText = value.trim().length > 0;
+  const nearLimit = value.length >= 650;
+  const overLimit = value.length > MAX_PROMPT_LENGTH;
 
   return (
     <div className="w-full max-w-[720px] mx-auto">
@@ -150,24 +185,38 @@ export function LiquidInputBar({ locale, isStreaming, onSend }: LiquidInputBarPr
               onKeyDown={handleKeyDown}
               placeholder={copy.inputPlaceholder}
               autoComplete="off"
-              disabled={isStreaming}
-              className="chat-scroll ka-prose min-w-0 flex-1 resize-none bg-transparent px-2 sm:px-3 py-3 text-[13.5px] sm:text-[15.5px] font-medium tracking-normal text-white placeholder:truncate placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94A3B8]/90 focus:outline-none disabled:opacity-65 max-h-[132px]"
+              className="chat-scroll ka-prose min-w-0 flex-1 resize-none bg-transparent px-2 sm:px-3 py-3 text-[13.5px] sm:text-[15.5px] font-medium tracking-normal text-white placeholder:truncate placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94A3B8]/90 focus:outline-none max-h-[132px]"
             />
 
-            <button
-              type="submit"
-              disabled={isStreaming}
-              aria-label={copy.sendAriaLabel}
-              className={`liquid-send-orb mb-1 flex h-10.5 w-10.5 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[14px] text-[#0A0F1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed disabled:opacity-60 ${
-                hasText ? 'scale-[1.03]' : ''
-              }`}
-            >
-              {isStreaming ? (
-                <Loader2 className="h-4.5 w-4.5 animate-spin text-[#0A0F1A]" />
-              ) : (
+            {nearLimit && (
+              <span
+                className={`mb-2.5 shrink-0 text-[11px] font-medium tabular-nums ${
+                  overLimit ? 'text-rose-300' : 'text-[#94A3B8]'
+                }`}
+              >
+                {value.length}/{MAX_PROMPT_LENGTH}
+              </span>
+            )}
+
+            {isStreaming ? (
+              <button
+                type="submit"
+                aria-label={copy.stopAriaLabel}
+                className="mb-1 flex h-10.5 w-10.5 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[14px] border border-amber-300/45 bg-amber-400/16 text-amber-200 shadow-[0_0_20px_-4px_rgba(245,158,11,0.45)] transition-all duration-180 hover:bg-amber-400/26 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label={copy.sendAriaLabel}
+                className={`liquid-send-orb mb-1 flex h-10.5 w-10.5 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-[14px] text-[#0A0F1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                  hasText ? 'scale-[1.03]' : ''
+                }`}
+              >
                 <ArrowUp className="h-4.5 w-4.5 stroke-[2.5]" />
-              )}
-            </button>
+              </button>
+            )}
           </div>
         </form>
       </div>

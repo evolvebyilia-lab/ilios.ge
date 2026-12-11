@@ -59,17 +59,43 @@ export function resolveExperiencePhase(
   return 'entering';
 }
 
+export interface ChatTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export function normalizeConversationTurns(turns: readonly ChatTurn[]): ChatTurn[] {
+  const normalized: ChatTurn[] = [];
+  for (const turn of turns) {
+    const cleaned = turn.text.trim();
+    if (!cleaned) {
+      continue;
+    }
+    if (normalized.length === 0 && turn.role !== 'user') {
+      continue;
+    }
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.text = `${prev.text}\n${cleaned}`;
+    } else {
+      normalized.push({ role: turn.role, text: cleaned });
+    }
+  }
+  return normalized;
+}
+
 export function buildChatHistory(
   messages: ChatMessage[],
   maxItems = 16
-): Array<{ role: 'user' | 'model'; text: string }> {
-  return messages
+): ChatTurn[] {
+  const filtered = messages
     .filter((m) => !m.isError && m.text.trim().length > 0)
     .slice(-maxItems)
     .map((m) => ({
       role: m.role,
       text: m.text.trim(),
     }));
+  return normalizeConversationTurns(filtered);
 }
 
 export interface ParsedSseResult {
@@ -180,6 +206,8 @@ export function resolveLogoVariantId(raw: string | null | undefined): LogoVarian
 export interface FormattedSegment {
   text: string;
   bold: boolean;
+  code?: boolean;
+  href?: string;
 }
 
 export function parseFormattedSegments(input: string): FormattedSegment[] {
@@ -199,6 +227,96 @@ export function parseFormattedSegments(input: string): FormattedSegment[] {
     }
   }
   return segments;
+}
+
+const INLINE_TOKEN_RE =
+  /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)>,]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
+
+export function parseInlineSegments(input: string): FormattedSegment[] {
+  if (!input) {
+    return [];
+  }
+  const segments: FormattedSegment[] = [];
+  let lastIndex = 0;
+
+  for (const match of input.matchAll(INLINE_TOKEN_RE)) {
+    const token = match[0];
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      segments.push({ text: input.slice(lastIndex, start), bold: false });
+    }
+
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      segments.push({ text: token.slice(2, -2), bold: true });
+    } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      segments.push({ text: token.slice(1, -1), bold: false, code: true });
+    } else if (token.startsWith('http://') || token.startsWith('https://')) {
+      const cleanedUrl = token.replace(/[.,;!?]+$/, '');
+      const trailing = token.slice(cleanedUrl.length);
+      segments.push({ text: cleanedUrl, bold: false, href: cleanedUrl });
+      if (trailing) {
+        segments.push({ text: trailing, bold: false });
+      }
+    } else if (token.includes('@')) {
+      segments.push({ text: token, bold: false, href: `mailto:${token}` });
+    } else {
+      segments.push({ text: token, bold: false });
+    }
+
+    lastIndex = start + token.length;
+  }
+
+  if (lastIndex < input.length) {
+    segments.push({ text: input.slice(lastIndex), bold: false });
+  }
+
+  return segments;
+}
+
+export type MessageBlock =
+  | { type: 'paragraph'; segments: FormattedSegment[] }
+  | { type: 'bullet'; segments: FormattedSegment[] }
+  | { type: 'numbered'; index: string; segments: FormattedSegment[] };
+
+export function parseMessageBlocks(input: string): MessageBlock[] {
+  if (!input) {
+    return [];
+  }
+  const lines = input.split('\n');
+  const blocks: MessageBlock[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      continue;
+    }
+
+    const bulletMatch = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+    if (bulletMatch) {
+      blocks.push({
+        type: 'bullet',
+        segments: parseInlineSegments(bulletMatch[1]),
+      });
+      continue;
+    }
+
+    const numberedMatch = trimmed.match(/^(\d{1,2})\.\s+(.+)$/);
+    if (numberedMatch) {
+      blocks.push({
+        type: 'numbered',
+        index: numberedMatch[1],
+        segments: parseInlineSegments(numberedMatch[2]),
+      });
+      continue;
+    }
+
+    blocks.push({
+      type: 'paragraph',
+      segments: parseInlineSegments(trimmed),
+    });
+  }
+
+  return blocks;
 }
 
 const PORTFOLIO_TOKEN = '[[PORTFOLIO]]';

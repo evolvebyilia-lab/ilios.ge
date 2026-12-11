@@ -25,14 +25,17 @@ export interface AppCopy {
   officeAlt: string;
   logoAlt: string;
   languageSwitchLabel: string;
-  audioUnmuteAriaLabel: string;
-  audioMuteAriaLabel: string;
   greeting: string;
   inputLabel: string;
   inputPlaceholder: string;
   sendAriaLabel: string;
+  stopAriaLabel: string;
+  copyAriaLabel: string;
+  copiedLabel: string;
+  scrollToBottomAriaLabel: string;
   chatRegionLabel: string;
   strategistName: string;
+  typingStatus: string;
   streamingAriaLabel: string;
   clearChat: string;
   clearChatAriaLabel: string;
@@ -59,14 +62,17 @@ const COPY_MAP: Record<Locale, AppCopy> = {
     officeAlt: 'ილია — ILIOS მარკეტინგული სააგენტოს კრეატიული დირექტორი ოფისში',
     logoAlt: 'ILIOS ლოგო',
     languageSwitchLabel: 'ენის არჩევა',
-    audioUnmuteAriaLabel: 'ხმის ჩართვა',
-    audioMuteAriaLabel: 'ხმის გამორთვა',
     greeting: 'რით შემიძლია დაგეხმარო?',
     inputLabel: 'დაწერეთ შეკითხვა მარკეტინგულ სააგენტოზე',
     inputPlaceholder: 'მკითხე სერვისებზე, პორტფოლიოზე...',
     sendAriaLabel: 'გაგზავნა',
+    stopAriaLabel: 'გენერაციის შეჩერება',
+    copyAriaLabel: 'პასუხის კოპირება',
+    copiedLabel: 'დაკოპირდა',
+    scrollToBottomAriaLabel: 'ბოლო შეტყობინებაზე გადასვლა',
     chatRegionLabel: 'დიალოგი სტრატეგთან',
     strategistName: 'ილია · ILIOS',
+    typingStatus: 'წერს...',
     streamingAriaLabel: 'მიმდინარეობს პასუხის გენერაცია',
     clearChat: 'გასუფთავება',
     clearChatAriaLabel: 'საუბრის გასუფთავება',
@@ -91,14 +97,17 @@ const COPY_MAP: Record<Locale, AppCopy> = {
     officeAlt: 'Ilia — Creative Director at ILIOS Marketing Agency in his office',
     logoAlt: 'ILIOS Logo',
     languageSwitchLabel: 'Select language',
-    audioUnmuteAriaLabel: 'Play greeting with sound',
-    audioMuteAriaLabel: 'Mute sound',
     greeting: 'How can I help you?',
     inputLabel: 'Write a question for the marketing agency',
     inputPlaceholder: 'Ask about services, portfolio, or your next idea...',
     sendAriaLabel: 'Send message',
+    stopAriaLabel: 'Stop response',
+    copyAriaLabel: 'Copy message',
+    copiedLabel: 'Copied',
+    scrollToBottomAriaLabel: 'Scroll to latest message',
     chatRegionLabel: 'Conversation with strategist',
     strategistName: 'Ilia · ILIOS',
+    typingStatus: 'Typing...',
     streamingAriaLabel: 'Generating response',
     clearChat: 'Clear',
     clearChatAriaLabel: 'Clear conversation',
@@ -123,14 +132,17 @@ const COPY_MAP: Record<Locale, AppCopy> = {
     officeAlt: 'Илья — креативный директор маркетингового агентства ILIOS в офисе',
     logoAlt: 'Логотип ILIOS',
     languageSwitchLabel: 'Выбор языка',
-    audioUnmuteAriaLabel: 'Включить звук приветствия',
-    audioMuteAriaLabel: 'Выключить звук',
     greeting: 'Чем я могу вам помочь?',
     inputLabel: 'Задайте вопрос маркетинговому агентству',
     inputPlaceholder: 'Спросите об услугах, портфолио или вашей идее...',
     sendAriaLabel: 'Отправить',
+    stopAriaLabel: 'Остановить генерацию',
+    copyAriaLabel: 'Копировать ответ',
+    copiedLabel: 'Скопировано',
+    scrollToBottomAriaLabel: 'Прокрутить к последнему сообщению',
     chatRegionLabel: 'Диалог со стратегом',
     strategistName: 'Илья · ILIOS',
+    typingStatus: 'Печатает...',
     streamingAriaLabel: 'Генерация ответа',
     clearChat: 'Очистить',
     clearChatAriaLabel: 'Очистить диалог',

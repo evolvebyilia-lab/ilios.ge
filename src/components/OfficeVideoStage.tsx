@@ -1,10 +1,4 @@
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type VideoPhase } from '../utils/chatHelpers';
 import {
   computeCrossfadeAlpha,
@@ -15,15 +9,10 @@ import {
   resolveStageStepSrc,
 } from '../utils/videoLoop';
 
-export interface OfficeVideoStageHandle {
-  toggleGreetingAudio: () => void;
-}
-
 interface OfficeVideoStageProps {
   autostart: boolean;
   altText: string;
   onPhaseChange: (phase: VideoPhase) => void;
-  onAudioStateChange?: (state: { isMuted: boolean; isBlocked: boolean }) => void;
 }
 
 const OFFICE_PHOTO_SRC =
@@ -55,32 +44,24 @@ const IDLE_VIDEO_PLAYLIST = [
   CLIP_BLINKING_ALT,
 ] as const;
 
-export const OfficeVideoStage = forwardRef<
-  OfficeVideoStageHandle,
-  OfficeVideoStageProps
->(function OfficeVideoStage(
-  { autostart, altText, onPhaseChange, onAudioStateChange },
-  ref
-) {
+export function OfficeVideoStage({
+  autostart,
+  altText,
+  onPhaseChange,
+}: OfficeVideoStageProps) {
   const initialIntroStep = -INTRO_VIDEO_CLIPS.length;
+  const initialVideoASrc = autostart ? CLIP_BREATHING : CLIP_ENTRY_SIT;
 
   const videoARef = useRef<HTMLVideoElement | null>(null);
   const videoBRef = useRef<HTMLVideoElement | null>(null);
   const activeIndexRef = useRef<0 | 1>(0);
   const stageStepRef = useRef<number>(autostart ? 0 : initialIntroStep);
-  const forcedNextStepRef = useRef<number | null>(null);
   const crossfadingRef = useRef(false);
   const rafRef = useRef<number | null>(null);
-  const userMutedRef = useRef(false);
-  const audioBlockedRef = useRef(false);
+  const standbyPreloadedRef = useRef(false);
   const phaseRef = useRef<VideoPhase>(autostart ? 'ready' : 'entering');
-
   const onPhaseChangeRef = useRef(onPhaseChange);
   onPhaseChangeRef.current = onPhaseChange;
-  const onAudioStateChangeRef = useRef(onAudioStateChange);
-  onAudioStateChangeRef.current = onAudioStateChange;
-
-  const triggerReplayRef = useRef<(() => void) | null>(null);
 
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [activeDeck, setActiveDeck] = useState<0 | 1>(0);
@@ -88,12 +69,6 @@ export const OfficeVideoStage = forwardRef<
     autostart ? 0 : initialIntroStep
   );
   const [loopCount, setLoopCount] = useState(0);
-
-  useImperativeHandle(ref, () => ({
-    toggleGreetingAudio: () => {
-      triggerReplayRef.current?.();
-    },
-  }));
 
   useEffect(() => {
     const emitPhase = (nextPhase: VideoPhase) => {
@@ -113,7 +88,6 @@ export const OfficeVideoStage = forwardRef<
     phaseRef.current = 'entering';
     onPhaseChangeRef.current('entering');
 
-    // Safety fallback only if video playback is prevented completely
     const greetingFallbackTimer = window.setTimeout(() => {
       emitPhase('greeting');
     }, 3400);
@@ -137,11 +111,6 @@ export const OfficeVideoStage = forwardRef<
     const decks: [HTMLVideoElement, HTMLVideoElement] = [videoA, videoB];
     let disposed = false;
 
-    const reportAudioState = (isMuted: boolean, isBlocked: boolean) => {
-      audioBlockedRef.current = isBlocked;
-      onAudioStateChangeRef.current?.({ isMuted, isBlocked });
-    };
-
     const emitPhase = (nextPhase: VideoPhase) => {
       if (PHASE_ORDER[nextPhase] <= PHASE_ORDER[phaseRef.current]) {
         return;
@@ -160,42 +129,45 @@ export const OfficeVideoStage = forwardRef<
       return true;
     };
 
-    const configureInitialDecks = () => {
-      const initialStep = autostart ? 0 : -INTRO_VIDEO_CLIPS.length;
-      const firstSrc = resolveStageStepSrc(
-        initialStep,
-        INTRO_VIDEO_CLIPS,
-        IDLE_VIDEO_PLAYLIST
-      );
-      const secondStep = resolveNextStageStep(
-        initialStep,
-        IDLE_VIDEO_PLAYLIST.length
-      );
-      const secondSrc = resolveStageStepSrc(
-        secondStep,
-        INTRO_VIDEO_CLIPS,
-        IDLE_VIDEO_PLAYLIST
-      );
+    const initialStep = autostart ? 0 : -INTRO_VIDEO_CLIPS.length;
+    const firstSrc = resolveStageStepSrc(
+      initialStep,
+      INTRO_VIDEO_CLIPS,
+      IDLE_VIDEO_PLAYLIST
+    );
+    const secondStep = resolveNextStageStep(
+      initialStep,
+      IDLE_VIDEO_PLAYLIST.length
+    );
+    const secondSrc = resolveStageStepSrc(
+      secondStep,
+      INTRO_VIDEO_CLIPS,
+      IDLE_VIDEO_PLAYLIST
+    );
 
-      assignDeckSrc(videoA, firstSrc);
+    const preloadStandbyIfNeeded = () => {
+      if (standbyPreloadedRef.current) {
+        return;
+      }
+      standbyPreloadedRef.current = true;
       assignDeckSrc(videoB, secondSrc);
-
-      videoA.muted = true;
-      videoB.muted = true;
-      videoA.volume = 1;
-      videoB.volume = 1;
-      videoA.style.opacity = '1';
-      videoA.style.zIndex = '1';
-      videoB.style.opacity = '0';
-      videoB.style.zIndex = '2';
-
-      activeIndexRef.current = 0;
-      stageStepRef.current = initialStep;
-      forcedNextStepRef.current = null;
-      crossfadingRef.current = false;
     };
 
-    configureInitialDecks();
+    // Keep initial download focused strictly on Video 1 so it starts immediately without lag
+    assignDeckSrc(videoA, firstSrc);
+    videoA.muted = true;
+    videoB.muted = true;
+    videoA.volume = 1;
+    videoB.volume = 1;
+    videoA.style.opacity = '1';
+    videoA.style.zIndex = '1';
+    videoB.style.opacity = '0';
+    videoB.style.zIndex = '2';
+
+    activeIndexRef.current = 0;
+    stageStepRef.current = initialStep;
+    crossfadingRef.current = false;
+    standbyPreloadedRef.current = false;
 
     const safePlay = (video: HTMLVideoElement, allowUnmutedFallback = false) => {
       const playPromise = video.play();
@@ -203,7 +175,6 @@ export const OfficeVideoStage = forwardRef<
         playPromise.catch(() => {
           if (allowUnmutedFallback && !video.muted) {
             video.muted = true;
-            reportAudioState(true, true);
             const mutedRetry = video.play();
             if (mutedRetry && typeof mutedRetry.catch === 'function') {
               mutedRetry.catch(() => {
@@ -219,15 +190,10 @@ export const OfficeVideoStage = forwardRef<
       const outgoing = decks[fromIndex];
       const incoming = decks[toIndex];
 
-      const nextActiveStep =
-        forcedNextStepRef.current !== null
-          ? forcedNextStepRef.current
-          : resolveNextStageStep(
-              stageStepRef.current,
-              IDLE_VIDEO_PLAYLIST.length
-            );
-      forcedNextStepRef.current = null;
-
+      const nextActiveStep = resolveNextStageStep(
+        stageStepRef.current,
+        IDLE_VIDEO_PLAYLIST.length
+      );
       const upcomingStandbyStep = resolveNextStageStep(
         nextActiveStep,
         IDLE_VIDEO_PLAYLIST.length
@@ -264,24 +230,13 @@ export const OfficeVideoStage = forwardRef<
       }
     };
 
-    const startCrossfade = (
-      fromIndex: 0 | 1,
-      toIndex: 0 | 1,
-      explicitStep?: number
-    ) => {
+    const startCrossfade = (fromIndex: 0 | 1, toIndex: 0 | 1) => {
       const outgoing = decks[fromIndex];
       const incoming = decks[toIndex];
-      const upcomingStep =
-        explicitStep !== undefined
-          ? explicitStep
-          : resolveNextStageStep(
-              stageStepRef.current,
-              IDLE_VIDEO_PLAYLIST.length
-            );
-
-      if (explicitStep !== undefined) {
-        forcedNextStepRef.current = explicitStep;
-      }
+      const upcomingStep = resolveNextStageStep(
+        stageStepRef.current,
+        IDLE_VIDEO_PLAYLIST.length
+      );
 
       crossfadingRef.current = true;
       outgoing.style.zIndex = '1';
@@ -290,10 +245,8 @@ export const OfficeVideoStage = forwardRef<
       incoming.style.opacity = '0';
 
       if (upcomingStep === -1) {
-        const shouldMute = userMutedRef.current;
-        incoming.muted = shouldMute;
+        incoming.muted = false;
         incoming.volume = 1;
-        reportAudioState(shouldMute, false);
       } else {
         incoming.muted = true;
       }
@@ -302,51 +255,6 @@ export const OfficeVideoStage = forwardRef<
         incoming.currentTime = 0;
       }
       safePlay(incoming, upcomingStep === -1);
-    };
-
-    triggerReplayRef.current = () => {
-      const activeIdx = activeIndexRef.current;
-      const standbyIdx = getStandbyIndex(activeIdx);
-      const active = decks[activeIdx];
-      const standby = decks[standbyIdx];
-
-      // If the greeting speech clip is currently active, toggle mute/unmute
-      if (stageStepRef.current === -1 && !crossfadingRef.current) {
-        const nextMuted = !(active.muted || userMutedRef.current);
-        userMutedRef.current = nextMuted;
-        active.muted = nextMuted;
-        active.volume = 1;
-        if (active.paused) {
-          safePlay(active, false);
-        }
-        reportAudioState(nextMuted, false);
-        return;
-      }
-
-      // If currently unmuted & user explicitly clicks mute while crossfading into -1
-      if (
-        crossfadingRef.current &&
-        (forcedNextStepRef.current === -1 ||
-          resolveNextStageStep(
-            stageStepRef.current,
-            IDLE_VIDEO_PLAYLIST.length
-          ) === -1)
-      ) {
-        const nextMuted = !(standby.muted || userMutedRef.current);
-        userMutedRef.current = nextMuted;
-        standby.muted = nextMuted;
-        standby.volume = 1;
-        reportAudioState(nextMuted, false);
-        return;
-      }
-
-      // Otherwise replay the greeting speech video once with sound immediately
-      userMutedRef.current = false;
-      assignDeckSrc(standby, CLIP_GREETING_SPEECH);
-      if (standby.readyState >= 1) {
-        standby.currentTime = 0;
-      }
-      startCrossfade(activeIdx, standbyIdx, -1);
     };
 
     const tick = () => {
@@ -401,6 +309,7 @@ export const OfficeVideoStage = forwardRef<
       }
       if (index === activeIndexRef.current) {
         setIsVideoReady(true);
+        preloadStandbyIfNeeded();
       }
     };
 
@@ -408,6 +317,7 @@ export const OfficeVideoStage = forwardRef<
       if (disposed || index !== activeIndexRef.current) {
         return;
       }
+      preloadStandbyIfNeeded();
       const standbyIdx = getStandbyIndex(index);
       const standby = decks[standbyIdx];
       if (!crossfadingRef.current) {
@@ -416,10 +326,8 @@ export const OfficeVideoStage = forwardRef<
           IDLE_VIDEO_PLAYLIST.length
         );
         if (upcomingStep === -1) {
-          const shouldMute = userMutedRef.current;
-          standby.muted = shouldMute;
+          standby.muted = false;
           standby.volume = 1;
-          reportAudioState(shouldMute, false);
         } else {
           standby.muted = true;
         }
@@ -449,23 +357,16 @@ export const OfficeVideoStage = forwardRef<
       const active = decks[activeIdx];
       const standby = decks[getStandbyIndex(activeIdx)];
 
-      if (!userMutedRef.current && audioBlockedRef.current) {
-        if (stageStepRef.current === -1) {
-          active.muted = false;
-          active.volume = 1;
-          reportAudioState(false, false);
-        } else if (
-          crossfadingRef.current &&
-          (forcedNextStepRef.current === -1 ||
-            resolveNextStageStep(
-              stageStepRef.current,
-              IDLE_VIDEO_PLAYLIST.length
-            ) === -1)
-        ) {
-          standby.muted = false;
-          standby.volume = 1;
-          reportAudioState(false, false);
-        }
+      if (stageStepRef.current === -1 && active.muted) {
+        active.muted = false;
+        active.volume = 1;
+      } else if (
+        crossfadingRef.current &&
+        resolveNextStageStep(stageStepRef.current, IDLE_VIDEO_PLAYLIST.length) === -1 &&
+        standby.muted
+      ) {
+        standby.muted = false;
+        standby.volume = 1;
       }
 
       if (active.paused) {
@@ -488,6 +389,8 @@ export const OfficeVideoStage = forwardRef<
     videoB.addEventListener('ended', onEndedB);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pointerdown', handleUserGestureUnlock, { passive: true });
+    window.addEventListener('click', handleUserGestureUnlock, { passive: true });
+    window.addEventListener('touchend', handleUserGestureUnlock, { passive: true });
     window.addEventListener('keydown', handleUserGestureUnlock, { passive: true });
 
     safePlay(videoA);
@@ -495,7 +398,6 @@ export const OfficeVideoStage = forwardRef<
 
     return () => {
       disposed = true;
-      triggerReplayRef.current = null;
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
@@ -507,6 +409,8 @@ export const OfficeVideoStage = forwardRef<
       videoB.removeEventListener('ended', onEndedB);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pointerdown', handleUserGestureUnlock);
+      window.removeEventListener('click', handleUserGestureUnlock);
+      window.removeEventListener('touchend', handleUserGestureUnlock);
       window.removeEventListener('keydown', handleUserGestureUnlock);
       videoA.pause();
       videoB.pause();
@@ -538,12 +442,14 @@ export const OfficeVideoStage = forwardRef<
       />
 
       <div
-        className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${
+        className={`pointer-events-none absolute inset-0 ${
           isVideoReady ? 'opacity-100' : 'opacity-0'
         }`}
       >
         <video
           ref={videoARef}
+          src={initialVideoASrc}
+          data-playlist-src={initialVideoASrc}
           playsInline
           preload="auto"
           aria-hidden="true"
@@ -581,4 +487,4 @@ export const OfficeVideoStage = forwardRef<
       />
     </div>
   );
-});
+}

@@ -9,30 +9,61 @@ export function BrandLogo({ isStreaming = false, altText = 'ILIOS ლოგო' 
   return (
     <div
       data-logo-variant="ilios"
-      className="inline-flex items-center gap-3 rounded-2xl border border-white/14 bg-[#0A0F1A]/68 px-2.5 py-1.5 pr-4 backdrop-blur-xl shadow-[0_10px_28px_-10px_rgba(2,4,10,0.85),inset_0_1px_0_rgba(255,255,255,0.16)] whitespace-nowrap shrink-0 select-none"
+      data-streaming={isStreaming ? 'true' : 'false'}
+      className="ilios-brand-badge group inline-flex items-center gap-3 overflow-hidden px-3 py-1.5 pr-4.5 whitespace-nowrap shrink-0 select-none"
     >
-      <div
-        className={`relative h-8 w-8 sm:h-9 sm:w-9 shrink-0 overflow-hidden rounded-[10px] border border-white/16 bg-[#111827] transition-all duration-300 ${
-          isStreaming
-            ? 'scale-[1.03] border-amber-300/50 shadow-[0_0_20px_-4px_rgba(245,158,11,0.5),0_0_16px_-4px_rgba(56,189,248,0.45)]'
-            : 'shadow-[0_0_16px_-6px_rgba(245,158,11,0.35)]'
-        }`}
-      >
-        <img
-          src={ILIOS_LOGO_SRC}
-          alt={altText}
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover object-center scale-[1.22]"
-          draggable={false}
+      {/* Subtle top optical meniscus highlight */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-amber-200/45 to-sky-300/30 opacity-80"
+      />
+
+      {/* Seamless blended emblem aperture (keeps original emblem intact without boxy square borders) */}
+      <div className="relative h-9 w-9 sm:h-10 sm:w-10 shrink-0 flex items-center justify-center">
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 rounded-full blur-md transition-all duration-500 ${
+            isStreaming
+              ? 'bg-gradient-to-tr from-amber-400/45 via-amber-200/25 to-sky-400/40 scale-110'
+              : 'bg-amber-400/22 group-hover:bg-amber-400/32'
+          }`}
         />
+        <div
+          className={`relative h-full w-full overflow-hidden rounded-full transition-transform duration-300 ${
+            isStreaming ? 'scale-[1.06]' : 'group-hover:scale-[1.04]'
+          }`}
+          style={{
+            WebkitMaskImage:
+              'radial-gradient(circle, rgba(0,0,0,1) 54%, rgba(0,0,0,0.65) 74%, rgba(0,0,0,0) 98%)',
+            maskImage:
+              'radial-gradient(circle, rgba(0,0,0,1) 54%, rgba(0,0,0,0.65) 74%, rgba(0,0,0,0) 98%)',
+          }}
+        >
+          <img
+            src={ILIOS_LOGO_SRC}
+            alt={altText}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover object-center scale-[1.14] mix-blend-lighten contrast-[1.06] saturate-[1.1]"
+            draggable={false}
+          />
+        </div>
       </div>
 
+      {/* Delicate architectural hairline divider */}
       <span
-        style={{ fontFamily: 'var(--font-display)' }}
-        className="text-sm sm:text-[15px] font-semibold tracking-[0.28em] text-white"
-      >
-        ILIOS
-      </span>
+        aria-hidden="true"
+        className="h-4.5 w-px bg-gradient-to-b from-transparent via-white/22 to-transparent"
+      />
+
+      {/* Wordmark */}
+      <div className="flex flex-col leading-none">
+        <span
+          style={{ fontFamily: 'var(--font-display)' }}
+          className="bg-gradient-to-b from-white via-white to-amber-100/85 bg-clip-text text-[14.5px] sm:text-[15.5px] font-semibold tracking-[0.32em] text-transparent drop-shadow-[0_1px_10px_rgba(245,158,11,0.18)]"
+        >
+          ILIOS
+        </span>
+      </div>
     </div>
   );
 }
