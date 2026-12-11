@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   OfficeVideoStage,
@@ -45,12 +52,23 @@ export default function App() {
   const [phase, setPhase] = useState<VideoPhase>(autostart ? 'ready' : 'entering');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [portfolioItem, setPortfolioItem] = useState<PortfolioVideoItem | null>(null);
 
   const lastUserPromptRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const videoStageRef = useRef<OfficeVideoStageHandle | null>(null);
   const greetingSpokenRef = useRef(false);
+
+  const [viewportMetrics, setViewportMetrics] = useState<{
+    height: number | null;
+    offsetTop: number;
+    keyboardOpen: boolean;
+  }>({
+    height: null,
+    offsetTop: 0,
+    keyboardOpen: false,
+  });
 
   const copy = getCopy(locale);
 
@@ -62,6 +80,61 @@ export default function App() {
       // Ignore storage access restrictions
     }
   }, [locale]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) {
+      return;
+    }
+
+    const vv = window.visualViewport;
+    let baselineHeight = window.innerHeight;
+
+    const syncViewport = () => {
+      const isCompactTouch =
+        window.innerWidth < 768 ||
+        window.matchMedia?.('(pointer: coarse)').matches;
+      if (!isCompactTouch) {
+        setViewportMetrics((prev) =>
+          prev.height === null && prev.offsetTop === 0 && !prev.keyboardOpen
+            ? prev
+            : { height: null, offsetTop: 0, keyboardOpen: false }
+        );
+        return;
+      }
+
+      if (vv.height > baselineHeight) {
+        baselineHeight = vv.height;
+      }
+      const heightDiff = Math.max(window.innerHeight, baselineHeight) - vv.height;
+      const keyboardOpen = heightDiff > 120;
+
+      if (keyboardOpen) {
+        setViewportMetrics({
+          height: Math.round(vv.height),
+          offsetTop: Math.max(0, Math.round(vv.offsetTop)),
+          keyboardOpen: true,
+        });
+      } else {
+        baselineHeight = Math.max(window.innerHeight, vv.height);
+        setViewportMetrics((prev) =>
+          prev.height === null && prev.offsetTop === 0 && !prev.keyboardOpen
+            ? prev
+            : { height: null, offsetTop: 0, keyboardOpen: false }
+        );
+      }
+    };
+
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+    };
+  }, []);
 
   const streamAnswer = useCallback(
     async (updatedMessages: ChatMessage[], assistantId: string, activeLocale: Locale) => {
@@ -247,7 +320,6 @@ export default function App() {
     abortRef.current?.abort();
     setIsStreaming(false);
     setMessages([]);
-    greetingSpokenRef.current = false;
   }, []);
 
   const handleDiscussProject = useCallback(
@@ -258,23 +330,39 @@ export default function App() {
     [handleSend]
   );
 
-  const showGreeting = messages.length === 0 && (phase === 'greeting' || phase === 'ready');
+  const showGreeting =
+    messages.length === 0 &&
+    !viewportMetrics.keyboardOpen &&
+    (phase === 'greeting' || phase === 'ready');
+
+  const appShellStyle: CSSProperties = {
+    '--app-height':
+      viewportMetrics.height !== null ? `${viewportMetrics.height}px` : '100dvh',
+    height: 'var(--app-height)',
+    transform:
+      viewportMetrics.offsetTop > 0
+        ? `translate3d(0, ${viewportMetrics.offsetTop}px, 0)`
+        : undefined,
+  } as CSSProperties;
 
   return (
     <main
       data-phase={phase}
       data-locale={locale}
-      className="relative h-dvh w-full overflow-hidden select-none"
+      data-keyboard-open={viewportMetrics.keyboardOpen ? 'true' : 'false'}
+      style={appShellStyle}
+      className="relative w-full overflow-hidden"
     >
       <OfficeVideoStage
         ref={videoStageRef}
         autostart={autostart}
         altText={copy.officeAlt}
+        isTyping={isTyping}
         onPhaseChange={setPhase}
       />
 
-      {/* Top architectural bar: Brand emblem left, subtle 3-language switcher right */}
-      <header className="pointer-events-none relative z-30 flex items-center justify-between gap-2 px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 sm:px-8 sm:py-5">
+      {/* Top architectural bar: unboxed ILIOS AI emblem left, quiet 3-language switcher right */}
+      <header className="pointer-events-none relative z-30 flex items-center justify-between gap-2 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5 sm:px-8 sm:py-5">
         <div className="pointer-events-auto min-w-0">
           <BrandLogo isStreaming={isStreaming} altText={copy.logoAlt} />
         </div>
@@ -282,7 +370,7 @@ export default function App() {
         <div
           role="group"
           aria-label={copy.languageSwitchLabel}
-          className="pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-white/14 bg-[#0A0F1A]/68 p-0.5 sm:p-1 backdrop-blur-xl shadow-[0_10px_28px_-10px_rgba(2,4,10,0.85),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          className="pointer-events-auto inline-flex h-9 sm:h-auto shrink-0 items-center gap-0.5 rounded-xl border border-white/10 bg-[#0A0F1A]/48 p-0.5 sm:p-1 backdrop-blur-xl"
         >
           {LOCALE_OPTIONS.map((option) => {
             const isSelected = option.id === locale;
@@ -294,10 +382,10 @@ export default function App() {
                 aria-pressed={isSelected}
                 data-locale-option={option.id}
                 onClick={() => setLocale(option.id)}
-                className={`h-7 min-w-[30px] sm:h-7.5 sm:min-w-[34px] rounded-lg px-1.5 sm:px-2 text-[11px] sm:text-[11.5px] font-semibold tracking-[0.06em] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                className={`h-7.5 min-w-[30px] sm:min-w-[34px] rounded-lg px-2 text-[11px] sm:text-[11.5px] font-semibold tracking-[0.06em] transition-all duration-200 active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-amber-300 ${
                   isSelected
-                    ? 'bg-amber-400/18 text-amber-200 border border-amber-300/35 shadow-[0_0_16px_-6px_rgba(251,191,36,0.55)]'
-                    : 'text-[#94A3B8] border border-transparent hover:text-white hover:bg-white/[0.06]'
+                    ? 'bg-white/14 text-amber-200'
+                    : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
                 {option.label}
@@ -308,24 +396,28 @@ export default function App() {
       </header>
 
       {/* Bottom focal stage: greeting / glassmorphic chat + frosted-glass input dock */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-8">
+      <div
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 sm:px-6 ${
+          viewportMetrics.keyboardOpen
+            ? 'pb-2 sm:pb-4'
+            : messages.length > 0
+              ? 'pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-5'
+              : 'pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-8'
+        }`}
+      >
         <div className="pointer-events-auto w-full max-w-[720px]">
           <AnimatePresence mode="wait">
             {showGreeting && (
               <motion.div
                 key={`greeting-${locale}`}
-                initial={{ opacity: 0, y: 12, filter: 'blur(5px)' }}
+                initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
                 onClick={handleChatInteract}
-                className="mb-3 sm:mb-5 text-center cursor-pointer"
+                className="mb-3 sm:mb-4 px-2 text-center cursor-pointer"
               >
-                <div
-                  aria-hidden="true"
-                  className="mx-auto mb-2.5 sm:mb-3 h-px w-12 sm:w-14 bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
-                />
-                <h1 className="greeting-title text-[1.35rem] min-[390px]:text-[1.5rem] sm:text-[2.1rem] md:text-[2.4rem] font-semibold text-white">
+                <h1 className="greeting-title text-[1.32rem] min-[390px]:text-[1.48rem] sm:text-[2.1rem] md:text-[2.35rem] font-semibold text-white">
                   {copy.greeting}
                 </h1>
               </motion.div>
@@ -336,6 +428,7 @@ export default function App() {
             locale={locale}
             messages={messages}
             isStreaming={isStreaming}
+            isKeyboardOpen={viewportMetrics.keyboardOpen}
             onRetry={handleRetry}
             onClear={handleClear}
             onSelectPortfolioItem={setPortfolioItem}
@@ -347,6 +440,7 @@ export default function App() {
             onSend={handleSend}
             onStop={handleStop}
             onInteract={handleChatInteract}
+            onTypingChange={setIsTyping}
           />
         </div>
       </div>

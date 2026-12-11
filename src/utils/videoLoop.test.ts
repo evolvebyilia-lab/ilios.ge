@@ -7,8 +7,10 @@ import {
   getStandbyIndex,
   resolveNextPlaylistStep,
   resolveNextStageStep,
+  resolveNextTypingTransition,
   resolvePlaylistSrc,
   resolveStageStepSrc,
+  type StageClipsConfig,
 } from './videoLoop';
 
 test('computeLoopTiming calculates crossfade window for 6s and 4s office clips', () => {
@@ -107,3 +109,64 @@ test('resolveNextStageStep plays multi-clip intro (-2 -> -1) then enters idle lo
   assert.equal(stepIdle1, 1);
   assert.equal(resolveStageStepSrc(stepIdle1, intros, idle), 'a.mp4');
 });
+
+test('resolveNextTypingTransition handles quick typing, long typing loop, resumed typing during out, and 1-in-3 alt clip', () => {
+  const clips: StageClipsConfig = {
+    entrySrc: 'entry.mp4',
+    idlePlaylist: ['idle-a.mp4', 'idle-b.mp4'],
+    typingInSrc: 'v1-look-laptop.mp4',
+    typingLoopSrc: 'v2-laptop-loop.mp4',
+    typingOutPrimarySrc: 'v3-look-up.mp4',
+    typingOutAltSrc: 'v4-look-up-alt.mp4',
+  };
+
+  // Entry finishes while not typing -> idle[0]
+  const tEntryToIdle = resolveNextTypingTransition('entry', 0, false, 0, clips);
+  assert.equal(tEntryToIdle.nextState, 'idle');
+  assert.equal(tEntryToIdle.src, 'idle-a.mp4');
+
+  // Idle finishes while typing -> video 1 (typing_in)
+  const tIdleToIn = resolveNextTypingTransition('idle', 0, true, 0, clips);
+  assert.equal(tIdleToIn.nextState, 'typing_in');
+  assert.equal(tIdleToIn.src, 'v1-look-laptop.mp4');
+
+  // Video 1 finishes while STILL typing -> video 2 (typing_loop)
+  const tInToLoop = resolveNextTypingTransition('typing_in', 0, true, 0, clips);
+  assert.equal(tInToLoop.nextState, 'typing_loop');
+  assert.equal(tInToLoop.src, 'v2-laptop-loop.mp4');
+
+  // Video 2 loops while still typing
+  const tLoopStay = resolveNextTypingTransition('typing_loop', 0, true, 0, clips);
+  assert.equal(tLoopStay.nextState, 'typing_loop');
+  assert.equal(tLoopStay.src, 'v2-laptop-loop.mp4');
+
+  // Typing finishes -> 1st exit plays video 3
+  const tOut1 = resolveNextTypingTransition('typing_loop', 0, false, 0, clips);
+  assert.equal(tOut1.nextState, 'typing_out');
+  assert.equal(tOut1.src, 'v3-look-up.mp4');
+  assert.equal(tOut1.nextTypingOutCount, 1);
+
+  // User resumes typing while video 3 is playing -> after video 3 finishes, goes straight back to video 1
+  const tOutToIn = resolveNextTypingTransition('typing_out', 0, true, 1, clips);
+  assert.equal(tOutToIn.nextState, 'typing_in');
+  assert.equal(tOutToIn.src, 'v1-look-laptop.mp4');
+
+  // 2nd exit plays video 3
+  const tOut2 = resolveNextTypingTransition('typing_in', 0, false, 1, clips);
+  assert.equal(tOut2.nextState, 'typing_out');
+  assert.equal(tOut2.src, 'v3-look-up.mp4');
+  assert.equal(tOut2.nextTypingOutCount, 2);
+
+  // 3rd exit plays video 4 (1 out of 3 times)
+  const tOut3 = resolveNextTypingTransition('typing_loop', 0, false, 2, clips);
+  assert.equal(tOut3.nextState, 'typing_out');
+  assert.equal(tOut3.src, 'v4-look-up-alt.mp4');
+  assert.equal(tOut3.nextTypingOutCount, 3);
+
+  // Typing out completes without further typing -> returns to next idle clip
+  const tOutToIdle = resolveNextTypingTransition('typing_out', 0, false, 3, clips);
+  assert.equal(tOutToIdle.nextState, 'idle');
+  assert.equal(tOutToIdle.nextIdleStep, 1);
+  assert.equal(tOutToIdle.src, 'idle-b.mp4');
+});
+

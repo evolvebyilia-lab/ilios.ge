@@ -11,8 +11,11 @@ import {
   computeLoopTiming,
   DEFAULT_CROSSFADE_SECONDS,
   getStandbyIndex,
-  resolveNextStageStep,
-  resolveStageStepSrc,
+  resolveNextTypingTransition,
+  resolvePlaylistSrc,
+  type StageClipsConfig,
+  type StageState,
+  type StageTransitionPlan,
 } from '../utils/videoLoop';
 
 export interface OfficeVideoStageHandle {
@@ -22,6 +25,7 @@ export interface OfficeVideoStageHandle {
 interface OfficeVideoStageProps {
   autostart: boolean;
   altText: string;
+  isTyping?: boolean;
   onPhaseChange: (phase: VideoPhase) => void;
 }
 
@@ -37,10 +41,20 @@ const CLIP_BREATHING =
 const CLIP_BLINKING_ALT =
   '/assets/aistudio/Creating_person_blinking_and_bre__8bd1e064_0c04fad6.mp4';
 
-const INTRO_VIDEO_CLIPS = [CLIP_ENTRY_SIT] as const;
+// Typing choreography clips (all frame-matched at start/end boundaries)
+const CLIP_TYPING_IN =
+  '/assets/aistudio/Subject_looking_at_laptop_video_5fb16a35__1__53924e88.mp4';
+const CLIP_TYPING_LOOP =
+  '/assets/aistudio/Seated_person_breathing_and_blin__d4a34530_98062ed9.mp4';
+const CLIP_TYPING_OUT_PRIMARY =
+  '/assets/aistudio/Seated_subject_breathing_and_bli__8b0ce223_98817960.mp4';
+const CLIP_TYPING_OUT_ALT =
+  '/assets/aistudio/Creating_seamless_looping_video_190b0300_ec37231d.mp4';
 
 const GREETING_FADE_IN_SECONDS = 0.35;
 const GREETING_FADE_OUT_SECONDS = 0.55;
+const IDLE_TO_TYPING_CROSSFADE_SECONDS = 0.3;
+const TYPING_BOUNDARY_CROSSFADE_SECONDS = 0.45;
 
 type GreetingPlaybackState = 'idle' | 'starting' | 'playing' | 'fading_out';
 
@@ -53,11 +67,23 @@ const IDLE_VIDEO_PLAYLIST = [
   CLIP_BLINKING_ALT,
 ] as const;
 
+const STAGE_CLIPS: StageClipsConfig = {
+  entrySrc: CLIP_ENTRY_SIT,
+  idlePlaylist: IDLE_VIDEO_PLAYLIST,
+  typingInSrc: CLIP_TYPING_IN,
+  typingLoopSrc: CLIP_TYPING_LOOP,
+  typingOutPrimarySrc: CLIP_TYPING_OUT_PRIMARY,
+  typingOutAltSrc: CLIP_TYPING_OUT_ALT,
+};
+
 export const OfficeVideoStage = forwardRef<
   OfficeVideoStageHandle,
   OfficeVideoStageProps
->(function OfficeVideoStage({ autostart, altText, onPhaseChange }, ref) {
-  const initialIntroStep = -INTRO_VIDEO_CLIPS.length;
+>(function OfficeVideoStage(
+  { autostart, altText, isTyping = false, onPhaseChange },
+  ref
+) {
+  const initialState: StageState = autostart ? 'idle' : 'entry';
   const initialVideoASrc = autostart ? CLIP_BREATHING : CLIP_ENTRY_SIT;
 
   const videoARef = useRef<HTMLVideoElement | null>(null);
@@ -65,10 +91,19 @@ export const OfficeVideoStage = forwardRef<
   const videoGreetingRef = useRef<HTMLVideoElement | null>(null);
 
   const activeIndexRef = useRef<0 | 1>(0);
-  const stageStepRef = useRef<number>(autostart ? 0 : initialIntroStep);
+  const stageStateRef = useRef<StageState>(initialState);
+  const idleStepRef = useRef<number>(0);
+  const typingOutCountRef = useRef<number>(0);
+  const isTypingRef = useRef<boolean>(isTyping);
+  const pendingTransitionRef = useRef<StageTransitionPlan | null>(null);
+  const syncStandbyRef = useRef<() => void>(() => {});
+
   const crossfadingRef = useRef(false);
+  const crossfadeDurationRef = useRef(DEFAULT_CROSSFADE_SECONDS);
   const rafRef = useRef<number | null>(null);
   const standbyPreloadedRef = useRef(false);
+  const typingClipsWarmedRef = useRef(false);
+  const hasPlayedGreetingRef = useRef(false);
   const greetingStateRef = useRef<GreetingPlaybackState>('idle');
   const phaseRef = useRef<VideoPhase>(autostart ? 'ready' : 'entering');
   const onPhaseChangeRef = useRef(onPhaseChange);
@@ -76,9 +111,8 @@ export const OfficeVideoStage = forwardRef<
 
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [activeDeck, setActiveDeck] = useState<0 | 1>(0);
-  const [stageStep, setStageStep] = useState<number>(
-    autostart ? 0 : initialIntroStep
-  );
+  const [stageState, setStageState] = useState<StageState>(initialState);
+  const [activeClipSrc, setActiveClipSrc] = useState<string>(initialVideoASrc);
   const [loopCount, setLoopCount] = useState(0);
   const [greetingActive, setGreetingActive] = useState(false);
 
@@ -90,17 +124,25 @@ export const OfficeVideoStage = forwardRef<
     onPhaseChangeRef.current(nextPhase);
   };
 
+  useEffect(() => {
+    isTypingRef.current = isTyping;
+    syncStandbyRef.current();
+  }, [isTyping]);
+
   useImperativeHandle(ref, () => ({
     triggerGreetingSpeech: () => {
       const greetingVideo = videoGreetingRef.current;
       if (
         !greetingVideo ||
-        stageStepRef.current < 0 ||
+        hasPlayedGreetingRef.current ||
+        stageStateRef.current === 'entry' ||
         phaseRef.current === 'entering' ||
         greetingStateRef.current !== 'idle'
       ) {
         return false;
       }
+
+      hasPlayedGreetingRef.current = true;
 
       if (greetingVideo.dataset.playlistSrc !== CLIP_GREETING_SPEECH) {
         greetingVideo.dataset.playlistSrc = CLIP_GREETING_SPEECH;
@@ -185,28 +227,61 @@ export const OfficeVideoStage = forwardRef<
       return true;
     };
 
-    const initialStep = autostart ? 0 : -INTRO_VIDEO_CLIPS.length;
-    const firstSrc = resolveStageStepSrc(
-      initialStep,
-      INTRO_VIDEO_CLIPS,
-      IDLE_VIDEO_PLAYLIST
-    );
-    const secondStep = resolveNextStageStep(
-      initialStep,
-      IDLE_VIDEO_PLAYLIST.length
-    );
-    const secondSrc = resolveStageStepSrc(
-      secondStep,
-      INTRO_VIDEO_CLIPS,
-      IDLE_VIDEO_PLAYLIST
-    );
+    const startState: StageState = autostart ? 'idle' : 'entry';
+    const firstSrc = autostart
+      ? resolvePlaylistSrc(IDLE_VIDEO_PLAYLIST, 0)
+      : CLIP_ENTRY_SIT;
+
+    const computeNextPlan = (): StageTransitionPlan =>
+      resolveNextTypingTransition(
+        stageStateRef.current,
+        idleStepRef.current,
+        greetingStateRef.current === 'idle' ? isTypingRef.current : false,
+        typingOutCountRef.current,
+        STAGE_CLIPS
+      );
+
+    const syncStandby = () => {
+      if (
+        disposed ||
+        !standbyPreloadedRef.current ||
+        crossfadingRef.current
+      ) {
+        return;
+      }
+      const standby = decks[getStandbyIndex(activeIndexRef.current)];
+      const plan = computeNextPlan();
+      const changed = assignDeckSrc(standby, plan.src);
+      if (!changed && standby.paused && standby.readyState >= 1) {
+        standby.currentTime = 0;
+      }
+    };
+    syncStandbyRef.current = syncStandby;
+
+    const warmTypingClips = () => {
+      if (typingClipsWarmedRef.current) {
+        return;
+      }
+      typingClipsWarmedRef.current = true;
+      for (const src of [
+        CLIP_TYPING_IN,
+        CLIP_TYPING_LOOP,
+        CLIP_TYPING_OUT_PRIMARY,
+        CLIP_TYPING_OUT_ALT,
+      ]) {
+        void fetch(src).catch(() => {
+          // Ignore background prefetch errors
+        });
+      }
+    };
 
     const preloadStandbyIfNeeded = () => {
       if (standbyPreloadedRef.current) {
         return;
       }
       standbyPreloadedRef.current = true;
-      assignDeckSrc(videoB, secondSrc);
+      const plan = computeNextPlan();
+      assignDeckSrc(videoB, plan.src);
       assignDeckSrc(videoGreeting, CLIP_GREETING_SPEECH);
     };
 
@@ -227,10 +302,15 @@ export const OfficeVideoStage = forwardRef<
     videoGreeting.style.zIndex = '3';
 
     activeIndexRef.current = 0;
-    stageStepRef.current = initialStep;
+    stageStateRef.current = startState;
+    idleStepRef.current = 0;
+    typingOutCountRef.current = 0;
+    pendingTransitionRef.current = null;
     crossfadingRef.current = false;
     standbyPreloadedRef.current = false;
     greetingStateRef.current = 'idle';
+    setStageState(startState);
+    setActiveClipSrc(firstSrc);
 
     const safePlay = (video: HTMLVideoElement) => {
       const playPromise = video.play();
@@ -251,25 +331,19 @@ export const OfficeVideoStage = forwardRef<
       greetingStateRef.current = 'idle';
       setGreetingActive(false);
       setPhase('ready');
+      syncStandby();
     };
 
     const completeSwap = (fromIndex: 0 | 1, toIndex: 0 | 1) => {
       const outgoing = decks[fromIndex];
       const incoming = decks[toIndex];
 
-      const nextActiveStep = resolveNextStageStep(
-        stageStepRef.current,
-        IDLE_VIDEO_PLAYLIST.length
-      );
-      const upcomingStandbyStep = resolveNextStageStep(
-        nextActiveStep,
-        IDLE_VIDEO_PLAYLIST.length
-      );
-      const upcomingStandbySrc = resolveStageStepSrc(
-        upcomingStandbyStep,
-        INTRO_VIDEO_CLIPS,
-        IDLE_VIDEO_PLAYLIST
-      );
+      const committedPlan = pendingTransitionRef.current ?? computeNextPlan();
+      pendingTransitionRef.current = null;
+
+      stageStateRef.current = committedPlan.nextState;
+      idleStepRef.current = committedPlan.nextIdleStep;
+      typingOutCountRef.current = committedPlan.nextTypingOutCount;
 
       incoming.style.opacity = '1';
       outgoing.style.opacity = '0';
@@ -278,28 +352,42 @@ export const OfficeVideoStage = forwardRef<
 
       outgoing.muted = true;
       outgoing.pause();
-      const srcChanged = assignDeckSrc(outgoing, upcomingStandbySrc);
+
+      activeIndexRef.current = toIndex;
+      crossfadingRef.current = false;
+      setActiveDeck(toIndex);
+      setStageState(committedPlan.nextState);
+      setActiveClipSrc(committedPlan.src);
+      setLoopCount((c) => c + 1);
+
+      if (committedPlan.nextState !== 'entry') {
+        warmTypingClips();
+        if (greetingStateRef.current === 'idle') {
+          setPhase('ready');
+        }
+      }
+
+      // Immediately prepare the next clip on the outgoing deck based on latest typing state
+      const upcomingPlan = computeNextPlan();
+      const srcChanged = assignDeckSrc(outgoing, upcomingPlan.src);
       if (!srcChanged && outgoing.readyState >= 1) {
         outgoing.currentTime = 0;
       }
-
-      activeIndexRef.current = toIndex;
-      stageStepRef.current = nextActiveStep;
-      crossfadingRef.current = false;
-      setActiveDeck(toIndex);
-      setStageStep(nextActiveStep);
-      setLoopCount((c) => c + 1);
-
-      if (nextActiveStep >= 0 && greetingStateRef.current === 'idle') {
-        setPhase('ready');
-      }
     };
 
-    const startCrossfade = (fromIndex: 0 | 1, toIndex: 0 | 1) => {
+    const startCrossfade = (
+      fromIndex: 0 | 1,
+      toIndex: 0 | 1,
+      plan: StageTransitionPlan,
+      effectiveFade: number
+    ) => {
       const outgoing = decks[fromIndex];
       const incoming = decks[toIndex];
 
+      pendingTransitionRef.current = plan;
+      crossfadeDurationRef.current = effectiveFade;
       crossfadingRef.current = true;
+
       outgoing.style.zIndex = '1';
       outgoing.style.opacity = '1';
       incoming.style.zIndex = '2';
@@ -322,26 +410,53 @@ export const OfficeVideoStage = forwardRef<
       const active = decks[activeIdx];
       const standby = decks[standbyIdx];
 
-      const duration = active.duration;
-      const { effectiveFade, triggerTime } = computeLoopTiming(
-        duration,
-        DEFAULT_CROSSFADE_SECONDS
-      );
-
       if (!crossfadingRef.current) {
-        if (
-          Number.isFinite(duration) &&
-          duration > 0 &&
-          active.currentTime >= triggerTime &&
-          standby.readyState >= 2
-        ) {
-          startCrossfade(activeIdx, standbyIdx);
+        const plan = computeNextPlan();
+        if (standbyPreloadedRef.current && standby.dataset.playlistSrc !== plan.src) {
+          assignDeckSrc(standby, plan.src);
+        }
+
+        const shouldStartTypingImmediately =
+          stageStateRef.current === 'idle' &&
+          plan.nextState === 'typing_in' &&
+          greetingStateRef.current === 'idle';
+
+        const isTypingBoundary =
+          stageStateRef.current !== 'idle' || plan.nextState !== 'idle';
+        const requestedFade = shouldStartTypingImmediately
+          ? IDLE_TO_TYPING_CROSSFADE_SECONDS
+          : isTypingBoundary
+            ? TYPING_BOUNDARY_CROSSFADE_SECONDS
+            : DEFAULT_CROSSFADE_SECONDS;
+
+        const duration = active.duration;
+        const { effectiveFade, triggerTime } = computeLoopTiming(
+          duration,
+          requestedFade
+        );
+
+        const readyToTransition = shouldStartTypingImmediately
+          ? standby.dataset.playlistSrc === plan.src && standby.readyState >= 2
+          : Number.isFinite(duration) &&
+            duration > 0 &&
+            active.currentTime >= triggerTime &&
+            standby.dataset.playlistSrc === plan.src &&
+            standby.readyState >= 2;
+
+        if (readyToTransition) {
+          startCrossfade(activeIdx, standbyIdx, plan, effectiveFade);
         }
       } else {
-        const alpha = computeCrossfadeAlpha(standby.currentTime, effectiveFade);
+        const alpha = computeCrossfadeAlpha(
+          standby.currentTime,
+          crossfadeDurationRef.current
+        );
         standby.style.opacity = alpha.toFixed(4);
 
-        if (standby.currentTime >= effectiveFade || alpha >= 0.999) {
+        if (
+          standby.currentTime >= crossfadeDurationRef.current ||
+          alpha >= 0.999
+        ) {
           completeSwap(activeIdx, standbyIdx);
         }
       }
@@ -349,9 +464,10 @@ export const OfficeVideoStage = forwardRef<
       // Smooth overlay crossfade for on-tap greeting speech clip
       const gState = greetingStateRef.current;
       if (gState !== 'idle') {
-        const gDuration = Number.isFinite(videoGreeting.duration) && videoGreeting.duration > 0
-          ? videoGreeting.duration
-          : 3.02;
+        const gDuration =
+          Number.isFinite(videoGreeting.duration) && videoGreeting.duration > 0
+            ? videoGreeting.duration
+            : 3.02;
 
         if (gState === 'starting') {
           if (!videoGreeting.paused && videoGreeting.readyState >= 2) {
@@ -376,7 +492,10 @@ export const OfficeVideoStage = forwardRef<
             }
             greetingStateRef.current = 'fading_out';
             const remaining = Math.max(0, gDuration - videoGreeting.currentTime);
-            const alpha = computeCrossfadeAlpha(remaining, GREETING_FADE_OUT_SECONDS);
+            const alpha = computeCrossfadeAlpha(
+              remaining,
+              GREETING_FADE_OUT_SECONDS
+            );
             videoGreeting.style.opacity = alpha.toFixed(4);
           } else {
             const alpha = computeCrossfadeAlpha(
@@ -390,7 +509,10 @@ export const OfficeVideoStage = forwardRef<
           if (videoGreeting.ended || remaining <= 0.03) {
             finishGreeting();
           } else {
-            const alpha = computeCrossfadeAlpha(remaining, GREETING_FADE_OUT_SECONDS);
+            const alpha = computeCrossfadeAlpha(
+              remaining,
+              GREETING_FADE_OUT_SECONDS
+            );
             videoGreeting.style.opacity = alpha.toFixed(4);
           }
         }
@@ -426,6 +548,9 @@ export const OfficeVideoStage = forwardRef<
       const standbyIdx = getStandbyIndex(index);
       const standby = decks[standbyIdx];
       if (!crossfadingRef.current) {
+        const plan = computeNextPlan();
+        pendingTransitionRef.current = plan;
+        assignDeckSrc(standby, plan.src);
         standby.muted = true;
         if (standby.readyState >= 1) {
           standby.currentTime = 0;
@@ -489,6 +614,7 @@ export const OfficeVideoStage = forwardRef<
 
     return () => {
       disposed = true;
+      syncStandbyRef.current = () => {};
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
@@ -508,16 +634,15 @@ export const OfficeVideoStage = forwardRef<
     };
   }, [autostart]);
 
-  const activeSrc = greetingActive
-    ? CLIP_GREETING_SPEECH
-    : resolveStageStepSrc(stageStep, INTRO_VIDEO_CLIPS, IDLE_VIDEO_PLAYLIST);
+  const activeSrc = greetingActive ? CLIP_GREETING_SPEECH : activeClipSrc;
 
   return (
     <div
       data-testid="office-video-stage"
       data-video-ready={isVideoReady ? 'true' : 'false'}
       data-active-deck={activeDeck}
-      data-playlist-step={stageStep}
+      data-stage-state={stageState}
+      data-typing={isTyping ? 'true' : 'false'}
       data-greeting-active={greetingActive ? 'true' : 'false'}
       data-active-src={activeSrc}
       data-loop-count={loopCount}
@@ -528,7 +653,7 @@ export const OfficeVideoStage = forwardRef<
         alt={altText}
         referrerPolicy="no-referrer"
         draggable={false}
-        className="h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
+        className="h-full w-full object-cover object-[48.5%_24%] sm:object-[50%_26%]"
       />
 
       <div
@@ -543,21 +668,21 @@ export const OfficeVideoStage = forwardRef<
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_24%] sm:object-[50%_26%]"
         />
         <video
           ref={videoBRef}
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_24%] sm:object-[50%_26%]"
         />
         <video
           ref={videoGreetingRef}
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_26%] sm:object-[50%_36%]"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[48.5%_24%] sm:object-[50%_26%]"
         />
       </div>
 

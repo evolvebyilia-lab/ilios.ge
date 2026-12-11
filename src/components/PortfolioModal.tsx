@@ -39,7 +39,7 @@ export function PortfolioModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="portfolio-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-6 bg-[#0A0F1A]/75 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-[#0A0F1A]/75 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -47,14 +47,14 @@ export function PortfolioModal({
       }}
     >
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.985 }}
+        initial={{ opacity: 0, y: 18, scale: 0.99 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.985 }}
+        exit={{ opacity: 0, y: 14, scale: 0.99 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="architectural-glass-modal relative flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl sm:rounded-3xl"
+        className="architectural-glass-modal relative flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-[24px] rounded-b-none sm:rounded-3xl"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 sm:gap-4 border-b border-white/12 px-4 py-3 sm:px-7 sm:py-4">
+        <div className="flex items-center justify-between gap-3 sm:gap-4 border-b border-white/12 px-4 py-3.5 sm:px-7 sm:py-4">
           <div>
             <h2
               id="portfolio-modal-title"
@@ -71,14 +71,14 @@ export function PortfolioModal({
             type="button"
             onClick={onClose}
             aria-label={copy.portfolioCloseAriaLabel}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-[#94A3B8] transition-colors hover:border-amber-400/40 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-[#94A3B8] transition-colors active:scale-[0.95] hover:border-amber-400/40 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400"
           >
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="chat-scroll grid flex-1 gap-4 p-4 sm:gap-6 sm:p-7 lg:grid-cols-[1.45fr_1fr] overflow-y-auto">
+        <div className="chat-scroll grid flex-1 gap-5 px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:gap-6 sm:p-7 lg:grid-cols-[1.45fr_1fr] overflow-y-auto">
           {/* Active Video Stage */}
           <div className="flex flex-col">
             <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/15 bg-[#0A0F1A]">
@@ -120,7 +120,7 @@ export function PortfolioModal({
               <button
                 type="button"
                 onClick={() => onDiscussProject(localizedActiveItem.followUpPrompt)}
-                className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-4 text-xs sm:text-[13px] font-semibold text-[#0A0F1A] shadow-[0_0_24px_-6px_rgba(245,158,11,0.55)] transition-transform duration-200 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 whitespace-nowrap"
+                className="inline-flex h-11 sm:h-10 w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] px-4 text-[13px] font-semibold text-[#0A0F1A] shadow-[0_0_24px_-6px_rgba(245,158,11,0.55)] transition-transform duration-200 active:scale-[0.98] hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 whitespace-nowrap"
               >
                 <span>{copy.portfolioDiscussCta}</span>
                 <ArrowUpRight className="h-4 w-4" />

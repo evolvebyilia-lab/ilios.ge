@@ -135,3 +135,135 @@ export function resolveStageStepSrc(
   }
   return resolvePlaylistSrc(idlePlaylist, truncated);
 }
+
+export type StageState =
+  | 'entry'
+  | 'idle'
+  | 'typing_in'
+  | 'typing_loop'
+  | 'typing_out';
+
+export interface StageClipsConfig {
+  entrySrc: string;
+  idlePlaylist: readonly string[];
+  typingInSrc: string;
+  typingLoopSrc: string;
+  typingOutPrimarySrc: string;
+  typingOutAltSrc: string;
+}
+
+export interface StageTransitionPlan {
+  nextState: StageState;
+  nextIdleStep: number;
+  src: string;
+  isTypingOut: boolean;
+  nextTypingOutCount: number;
+}
+
+/**
+ * Resolves the next clip at a clip boundary without ever interrupting an active
+ * clip mid-playback:
+ * - entry -> typing_in (if typing) or idle[0]
+ * - idle -> typing_in (if typing) or next idle clip
+ * - typing_in (video 1) -> typing_loop (video 2 if still typing) or typing_out (video 3/4)
+ * - typing_loop (video 2) -> typing_loop (if still typing) or typing_out (video 3/4)
+ * - typing_out (video 3/4) -> typing_in (if resumed typing) or next idle clip
+ * Plays typingOutAltSrc (video 4) once every 3 typing_out transitions.
+ */
+export function resolveNextTypingTransition(
+  currentState: StageState,
+  currentIdleStep: number,
+  isTyping: boolean,
+  typingOutCount: number,
+  clips: StageClipsConfig
+): StageTransitionPlan {
+  const safeOutCount = Number.isInteger(typingOutCount) && typingOutCount >= 0
+    ? typingOutCount
+    : 0;
+
+  if (currentState === 'entry') {
+    if (isTyping) {
+      return {
+        nextState: 'typing_in',
+        nextIdleStep: 0,
+        src: clips.typingInSrc,
+        isTypingOut: false,
+        nextTypingOutCount: safeOutCount,
+      };
+    }
+    return {
+      nextState: 'idle',
+      nextIdleStep: 0,
+      src: resolvePlaylistSrc(clips.idlePlaylist, 0),
+      isTypingOut: false,
+      nextTypingOutCount: safeOutCount,
+    };
+  }
+
+  if (currentState === 'idle') {
+    if (isTyping) {
+      return {
+        nextState: 'typing_in',
+        nextIdleStep: currentIdleStep,
+        src: clips.typingInSrc,
+        isTypingOut: false,
+        nextTypingOutCount: safeOutCount,
+      };
+    }
+    const nextIdle = resolveNextPlaylistStep(
+      currentIdleStep,
+      clips.idlePlaylist.length
+    );
+    return {
+      nextState: 'idle',
+      nextIdleStep: nextIdle,
+      src: resolvePlaylistSrc(clips.idlePlaylist, nextIdle),
+      isTypingOut: false,
+      nextTypingOutCount: safeOutCount,
+    };
+  }
+
+  if (currentState === 'typing_in' || currentState === 'typing_loop') {
+    if (isTyping) {
+      return {
+        nextState: 'typing_loop',
+        nextIdleStep: currentIdleStep,
+        src: clips.typingLoopSrc,
+        isTypingOut: false,
+        nextTypingOutCount: safeOutCount,
+      };
+    }
+    const nextOutCount = safeOutCount + 1;
+    const useAltOut = nextOutCount % 3 === 0;
+    return {
+      nextState: 'typing_out',
+      nextIdleStep: currentIdleStep,
+      src: useAltOut ? clips.typingOutAltSrc : clips.typingOutPrimarySrc,
+      isTypingOut: true,
+      nextTypingOutCount: nextOutCount,
+    };
+  }
+
+  // currentState === 'typing_out'
+  if (isTyping) {
+    return {
+      nextState: 'typing_in',
+      nextIdleStep: currentIdleStep,
+      src: clips.typingInSrc,
+      isTypingOut: false,
+      nextTypingOutCount: safeOutCount,
+    };
+  }
+  const nextIdle = resolveNextPlaylistStep(
+    currentIdleStep,
+    clips.idlePlaylist.length
+  );
+  return {
+    nextState: 'idle',
+    nextIdleStep: nextIdle,
+    src: resolvePlaylistSrc(clips.idlePlaylist, nextIdle),
+    isTypingOut: false,
+    nextTypingOutCount: safeOutCount,
+  };
+}
+
